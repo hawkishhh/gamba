@@ -1,0 +1,18 @@
+{
+  // Cloudflare Worker config. The Worker serves the game page (./dist) and the
+  // game server (one Durable Object = the whole casino).
+  "name": "gamba",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2025-10-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "CASINO", "class_name": "Casino" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Casino"] }],
+  "observability": { "enabled": true }
+}

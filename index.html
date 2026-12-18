@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gamba</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1a1524" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="game"></div>
+
+    <!-- Sign in -->
+    <div id="login" class="screen">
+      <div class="card">
+        <h1 class="logo">GAMBA</h1>
+        <p class="tag">a casino for friends</p>
+        <div class="tabs" role="tablist">
+          <button type="button" data-mode="login" class="on">Sign in</button>
+          <button type="button" data-mode="register">New player</button>
+        </div>
+        <form id="auth-form" autocomplete="off">
+          <label>Username
+            <input id="f-user" maxlength="12" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username" />
+          </label>
+          <label>4-digit PIN
+            <input id="f-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" />
+          </label>
+          <p id="auth-hint" class="hint"></p>
+          <p id="auth-error" class="error" role="alert"></p>
+          <button type="submit" id="auth-go" class="primary">Enter the casino</button>
+        </form>
+        <p id="server-status" class="status">&nbsp;</p>
+      </div>
+    </div>
+
+    <!-- In-game interface -->
+    <div id="hud" hidden>
+      <div class="hud-row">
+        <div class="hud-left">
+          <div class="pill" id="pill-money"><i class="ico coin"></i><span id="money">$0</span></div>
+          <div class="pill" id="pill-bottles"><i class="ico bottle"></i><span id="bottles">0/12</span></div>
+        </div>
+        <div class="hud-mid">
+          <div class="pill clock">
+            <span id="day">Day 1</span><span id="clock">6:00 AM</span>
+            <div class="daybar"><i id="daybar"></i></div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <button class="pill" id="btn-players" title="Who's here"><i class="dot"></i><span id="online">1</span></button>
+          <div class="pill" id="pill-ping" title="Connection delay"><span id="ping">--</span></div>
+          <button class="pill" id="btn-menu" aria-label="Menu">&#9776;</button>
+        </div>
+      </div>
+      <div id="toasts"></div>
+      <div id="banner" hidden></div>
+
+      <div id="panel-players" class="panel" hidden></div>
+      <div id="panel-menu" class="panel" hidden>
+        <button id="m-sound">Sound: on</button>
+        <button id="m-full">Full screen</button>
+        <button id="m-logout">Sign out</button>
+        <p class="tiny" id="m-who"></p>
+      </div>
+
+      <div id="chatlog"></div>
+      <form id="chatform" hidden>
+        <input id="chatinput" maxlength="120" placeholder="Say something…" autocomplete="off" autocapitalize="sentences" />
+        <button type="submit" class="primary">Send</button>
+      </form>
+
+      <div id="hint"></div>
+
+      <div id="dialog" hidden>
+        <div class="dlg-name" id="dlg-name"></div>
+        <div class="dlg-text" id="dlg-text"></div>
+        <div class="dlg-opts" id="dlg-opts"></div>
+      </div>
+
+      <!-- touch controls -->
+      <div id="stickzone"><div id="stick"><i id="knob"></i></div></div>
+      <button id="btn-action" class="touchbtn" disabled>&nbsp;</button>
+      <button id="btn-chat" class="touchbtn small" aria-label="Chat">&#128172;</button>
+    </div>
+
+    <div id="netdown" hidden><div class="card small"><p id="netdown-text">Reconnecting…</p><button id="netdown-btn" class="primary" hidden>Reconnect</button></div></div>
+    <div id="rotate"><div><div class="phone"></div><p>Turn your phone sideways to play</p></div></div>
+
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>
