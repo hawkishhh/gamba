@@ -1145,3 +1145,68 @@ export function drawGlow(): HTMLCanvasElement {
   return cv;
 }
 
+
+/** The six slot machine symbols, 16x16 each, in paytable order. */
+export function drawSlotSymbol(i: number): HTMLCanvasElement {
+  const [cv, c] = mk(18, 18);
+  const o = 1;
+  const P = (x: number, y: number, w: number, h: number, col: string) => R(c, x + o, y + o, w, h, col);
+  switch (i) {
+    case 0: // cherry
+      ellipse(c, 5 + o, 11 + o, 3.6, 3.6, '#e23b4a');
+      ellipse(c, 11 + o, 12 + o, 3.6, 3.6, '#c0392b');
+      P(4, 9, 1, 2, '#ff9aa5');
+      P(10, 10, 1, 2, '#ff9aa5');
+      for (let k = 0; k < 6; k++) P(6 + k, 7 - k, 1, 2, '#3fae6a');
+      for (let k = 0; k < 5; k++) P(11, 4 + k, 1, 1, '#3fae6a');
+      P(11, 1, 4, 2, '#48b05f');
+      break;
+    case 1: // lemon
+      ellipse(c, 8 + o, 8 + o, 6.5, 5, '#f2d43c');
+      P(1, 7, 2, 2, '#f2d43c');
+      P(13, 7, 2, 2, '#f2d43c');
+      P(5, 5, 4, 1, '#fff5a8');
+      P(4, 6, 2, 2, '#fff5a8');
+      P(9, 11, 3, 1, '#c9a91c');
+      break;
+    case 2: // bell
+      P(7, 1, 2, 2, '#d9a441');
+      P(5, 3, 6, 3, '#f2c94c');
+      P(4, 6, 8, 4, '#f2c94c');
+      P(2, 10, 12, 2, '#f2c94c');
+      P(2, 12, 12, 1, '#c9962a');
+      P(7, 13, 2, 2, '#d9a441');
+      P(5, 4, 1, 6, '#fff2a8');
+      P(10, 5, 1, 6, '#c9962a');
+      break;
+    case 3: // bar
+      P(1, 4, 14, 8, '#241a2b');
+      P(1, 4, 14, 1, '#f2c94c');
+      P(1, 11, 14, 1, '#f2c94c');
+      // B
+      P(3, 6, 1, 4, '#f5f1e6'); P(4, 6, 1, 1, '#f5f1e6'); P(4, 8, 1, 1, '#f5f1e6'); P(4, 9, 1, 1, '#f5f1e6'); P(5, 7, 1, 1, '#f5f1e6'); P(5, 9, 1, 1, '#f5f1e6');
+      // A
+      P(7, 7, 1, 3, '#f5f1e6'); P(9, 7, 1, 3, '#f5f1e6'); P(8, 6, 1, 1, '#f5f1e6'); P(8, 8, 1, 1, '#f5f1e6');
+      // R
+      P(11, 6, 1, 4, '#f5f1e6'); P(12, 6, 1, 1, '#f5f1e6'); P(13, 7, 1, 1, '#f5f1e6'); P(12, 8, 1, 1, '#f5f1e6'); P(13, 9, 1, 1, '#f5f1e6');
+      break;
+    case 4: // seven
+      P(3, 2, 10, 3, '#e23b4a');
+      P(3, 2, 10, 1, '#ff9aa5');
+      P(10, 5, 3, 2, '#e23b4a');
+      P(8, 7, 3, 2, '#e23b4a');
+      P(7, 9, 3, 2, '#e23b4a');
+      P(6, 11, 3, 3, '#c0392b');
+      break;
+    default: // diamond
+      P(4, 2, 8, 2, '#bff3ff');
+      P(2, 4, 12, 2, '#7fe3ff');
+      for (let k = 0; k < 6; k++) P(2 + k, 6 + k, 12 - k * 2, 1, k < 2 ? '#7fe3ff' : '#3fa9d6');
+      P(7, 12, 2, 1, '#2f7fb0');
+      P(5, 3, 2, 1, '#ffffff');
+      P(4, 5, 1, 2, '#ffffff');
+      P(7, 4, 1, 8, '#bff3ff');
+  }
+  outerOutline(c, 0, 0, 18, 18);
+  return cv;
+}

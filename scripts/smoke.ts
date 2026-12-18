@@ -10,7 +10,8 @@
 // The server allows 20 sign-in requests a minute per IP address, so wait a
 // minute between runs.
 
-import { MAP_H, MAP_W, blocked, objects, staticNpcs, trashCans } from '../src/shared/map';
+import { MAP_H, MAP_W, blocked, objects, slotMachines, staticNpcs, trashCans } from '../src/shared/map';
+import { HEAT_MAX, PICK_PERIOD_MS, slotMultiplier, slotReturn } from '../src/shared/economy';
 
 const BASE = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, '');
 const WS = BASE.replace(/^http/, 'ws') + '/ws';
@@ -79,12 +80,20 @@ class Client {
   ws!: WebSocket;
   x = 0;
   y = 0;
+  /** where each wandering NPC was last heading */
+  npcs = new Map<number, { x: number; y: number }>();
   constructor(label: string) {
     this.label = label;
   }
   async connect(token: string) {
     this.ws = new WebSocket(WS);
-    this.ws.addEventListener('message', (ev) => this.msgs.push(JSON.parse(ev.data as string)));
+    this.ws.addEventListener('message', (ev) => {
+      const m = JSON.parse(ev.data as string);
+      if (m.t === 'npc') this.npcs.set(m.i, { x: m.tx, y: m.ty });
+      if (m.t === 'welcome') for (const n of m.npcs) this.npcs.set(n.i, { x: n.tx, y: n.ty });
+      if (m.t !== 'npc' && m.t !== 's') this.msgs.push(m);
+      else if (m.t === 's') this.msgs.push(m);
+    });
     this.ws.addEventListener('close', () => (this.closed = true));
     await new Promise((res, rej) => {
       this.ws.addEventListener('open', res);
@@ -131,6 +140,39 @@ class Client {
     }
     this.send({ t: 'm', x: this.x, y: this.y, d: 0, mv: false });
     await sleep(120);
+  }
+  /** Latest money/skills/heat the server told us. */
+  async me(ms = 1500) {
+    return this.wait((m) => m.t === 'me', ms);
+  }
+  /**
+   * Walk up to a wandering NPC and start a pickpocket. Returns the wheel the
+   * server hands out, or null if nobody suitable could be reached.
+   */
+  async startPick(skip: Set<number>): Promise<any> {
+    for (let tries = 0; tries < 12; tries++) {
+      // nearest NPC we haven't bothered yet
+      const options = [...this.npcs.entries()].filter(([i, n]) => !skip.has(i) && n.y < 88 * 16).sort((a, b) => Math.hypot(a[1].x - this.x, a[1].y - this.y) - Math.hypot(b[1].x - this.x, b[1].y - this.y));
+      if (!options.length) return null;
+      const [i, n] = options[0];
+      skip.add(i);
+      const tx = Math.floor(n.x / 16), ty = Math.floor((n.y - 1) / 16);
+      if (!canStand(tx, ty)) continue;
+      try {
+        await this.goTile(tx, ty);
+      } catch {
+        continue;
+      }
+      this.msgs = this.msgs.filter((m) => m.t !== 'toast' && m.t !== 'check');
+      for (let k = 0; k < 12; k++) {
+        this.send({ t: 'pick', i });
+        const got = await this.wait((m) => m.t === 'check' || m.t === 'toast', 700);
+        if (got?.t === 'check') return got;
+        if (got?.t === 'toast') break; // wary
+        await sleep(900); // they may still be strolling over
+      }
+    }
+    return null;
   }
   close() {
     this.ws.close();
@@ -230,6 +272,96 @@ a.send({ t: 'act', k: 'sell' });
 const sold = await a.wait((m) => m.t === 'me' && m.gain > 0);
 check('selling pays $2 per bottle', !!sold && sold.gain === loot.bottles * 2 && sold.money === sold.gain && sold.bottles === 0, JSON.stringify(sold));
 
+console.log('\nSkills, pickpocketing, slots, gifting');
+check('slot machine pays back 90-93% in the long run', slotReturn() > 0.9 && slotReturn() < 0.93, String(slotReturn()));
+a.msgs = [];
+a.send({ t: 'buy', k: 'fingers' });
+check("can't buy a skill you can't afford", /Costs \$40/.test((await a.wait((m) => m.t === 'toast'))?.s ?? ''));
+
+let money = sold.money;
+const bothered = new Set<number>();
+let hits = 0;
+while (money < 24 && hits < 5) {
+  const wheel = await a.startPick(bothered);
+  if (!wheel) break;
+  const ms = Math.round(wheel.target * PICK_PERIOD_MS);
+  await sleep(ms + 30);
+  a.send({ t: 'stop', ms });
+  const res = await a.wait((m) => m.t === 'pickres');
+  const me = await a.me();
+  if (hits === 0) check('stopping the needle on the sweet spot pays out', res?.result === 'hit' && res.amount >= 8 && me?.money === money + res.amount, JSON.stringify(res));
+  if (res?.result === 'hit') hits++;
+  money = me?.money ?? money;
+}
+check('pickpocketing earned enough for a first skill', money >= 20, `money ${money}`);
+a.msgs = [];
+a.send({ t: 'buy', k: 'pockets' });
+const bought = await a.me();
+check('buying a skill takes the money and raises the level', bought?.skills?.pockets === 1 && bought.money === money - 20, JSON.stringify(bought));
+money = bought?.money ?? money;
+a.send({ t: 'buy', k: 'hands' });
+await sleep(200);
+a.send({ t: 'buy', k: 'talker' });
+check('a skill needing a prerequisite is refused', /Needs Light Fingers/.test((await a.wait((m) => m.t === 'toast' && /Needs/.test(m.s)))?.s ?? ''));
+const afterTry = await a.me(600);
+if (afterTry) money = afterTry.money;
+
+// slots
+const nearestSlot = slotMachines.map((o, i) => ({ i, d: Math.hypot(o.x * 16 - a.x, o.y * 16 - a.y) })).sort((p, q) => p.d - q.d)[0].i;
+await a.goTile(...besideTile(slotMachines[nearestSlot].x, slotMachines[nearestSlot].y));
+a.msgs = [];
+if (money >= 1) {
+  a.send({ t: 'slot', at: nearestSlot, bet: 1 });
+  const spinRes = await a.wait((m) => m.t === 'slotres');
+  const afterSpin = await a.me();
+  check('a slot spin pays exactly what the paytable says', !!spinRes && spinRes.win === slotMultiplier(spinRes.reels) && afterSpin?.money === money - 1 + spinRes.win, JSON.stringify(spinRes));
+  money = afterSpin?.money ?? money;
+}
+a.send({ t: 'slot', at: (nearestSlot + 20) % slotMachines.length, bet: 1 });
+await sleep(400);
+check("can't play a machine from across the room", !a.msgs.some((m) => m.t === 'slotres'));
+a.send({ t: 'slot', at: nearestSlot, bet: 7 });
+await sleep(1000);
+check('made-up bet sizes are ignored', !a.msgs.some((m) => m.t === 'slotres'));
+
+// gifting
+if (money >= 1) {
+  await b.goTile(Math.floor(a.x / 16), Math.floor((a.y - 1) / 16));
+  b.msgs = [];
+  a.msgs = [];
+  a.send({ t: 'gift', to: wb.id, amount: 1 });
+  const got = await b.wait((m) => m.t === 'me' && m.gain === 1);
+  const gave = await a.me();
+  check('a gift moves money from one player to the other', !!got && gave?.money === money - 1, JSON.stringify({ got, gave }));
+  money = gave?.money ?? money;
+  a.send({ t: 'gift', to: wb.id, amount: money + 1000 });
+  check("can't give more than you have", /don't have/.test((await a.wait((m) => m.t === 'toast'))?.s ?? ''));
+}
+
+// getting caught: fines, heat, and the gambling ban
+let heat = 0;
+for (let n = 0; n < HEAT_MAX; n++) {
+  const wheel = await a.startPick(bothered);
+  if (!wheel) break;
+  const ms = Math.round(((wheel.target + 0.5) % 1) * PICK_PERIOD_MS) + PICK_PERIOD_MS; // the far side of the wheel
+  await sleep(ms + 30);
+  a.msgs = a.msgs.filter((m) => m.t !== 'me');
+  a.send({ t: 'stop', ms });
+  const res = await a.wait((m) => m.t === 'pickres');
+  const me = await a.me();
+  if (n === 0) check('missing the sweet spot gets you caught and fined', res?.result === 'caught' && me?.money === money - res.fine && me?.heat === 1, JSON.stringify({ res, me }));
+  money = me?.money ?? money;
+  heat = me?.heat ?? heat;
+}
+check(`${HEAT_MAX} catches in a day maxes out heat`, heat === HEAT_MAX, `heat ${heat}`);
+await a.goTile(...besideTile(slotMachines[nearestSlot].x, slotMachines[nearestSlot].y));
+a.msgs = [];
+a.send({ t: 'slot', at: nearestSlot, bet: 1 });
+check('at max heat, security bars you from gambling', /Security/.test((await a.wait((m) => m.t === 'toast'))?.s ?? '') && !a.msgs.some((m) => m.t === 'slotres'));
+a.send({ t: 'act', k: 'trash', id: 0 });
+await sleep(200);
+sold.money = money; // what "money survives reconnect" should now expect
+
 console.log('\nPersistence');
 a.close();
 check('B is told A left', !!(await b.wait((m) => m.t === 'leave' && m.id === wa.id)));
@@ -237,6 +369,7 @@ await sleep(200);
 const a2 = await new Client('A2').connect(loginA.token);
 const wa2 = await a2.wait((m) => m.t === 'welcome');
 check('money survives reconnect', wa2?.money === sold?.money, `${wa2?.money} vs ${sold?.money}`);
+check('skills and heat survive reconnect', wa2?.skills?.pockets === 1 && wa2?.heat === HEAT_MAX, JSON.stringify({ s: wa2?.skills, h: wa2?.heat }));
 check('position survives reconnect', !!wa2 && Math.abs(wa2.x - a.x) < 2 && Math.abs(wa2.y - a.y) < 2);
 const a3 = await new Client('A3').connect(loginA.token);
 await a3.wait((m) => m.t === 'welcome');

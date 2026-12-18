@@ -13,6 +13,8 @@ export interface Env {
   ADMIN_KEY?: string;
   /** Optional override of the in-game day length, in milliseconds (handy for testing resets). */
   DAY_LENGTH_MS?: string;
+  /** Optional: money a brand-new account starts with (default 0). Useful while testing games. */
+  START_MONEY?: string;
 }
 
 const CORS: Record<string, string> = {

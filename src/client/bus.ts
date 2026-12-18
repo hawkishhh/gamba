@@ -14,12 +14,23 @@ export const bus = {
   },
 };
 
+import type { Skills } from '../shared/economy';
+
 /** State the scene and the interface both read. */
 export const shared = {
   money: 0,
   bottles: 0,
+  skills: {} as Skills,
+  heat: 0,
   name: '',
+  /** a full game screen that is open (slots, the pickpocket wheel, the skill tree) */
+  screen: null as string | null,
+  /** while true, the money counter waits (so a spinning slot machine isn't spoiled) */
+  holdStats: false,
   /** true while a dialog or the chat box has the player's attention */
   locked: false,
   dialogOpen: false,
 };
+
+/** Is something on screen that should stop the world from reacting to input? */
+export const uiBusy = () => shared.dialogOpen || shared.screen !== null;

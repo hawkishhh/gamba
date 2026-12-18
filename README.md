@@ -3,18 +3,23 @@
 A casual, online casino hangout for a small group of friends. Top-down pixel
 art, one big shared casino, everything saved on the server.
 
-**Version 0.2 is the foundation build with the redesigned map.** Its job is to prove the plumbing
-before the game is built on top of it:
+**Version 0.3** adds the first full loop: earn money with skill, spend it on
+upgrades, risk it gambling.
 
 | Area | What's in |
 | --- | --- |
 | Accounts | Username + 4-digit PIN, stays signed in, 5 wrong PINs locks the account for 5 minutes |
 | Networking | One shared casino for up to 10 players, live positions, chat, auto-reconnect |
 | Movement | Keyboard on PC, on-screen joystick on phones (landscape), collision, camera follow |
-| World | The casino floor plan: districts around a central table pit (stations are decoration for now), 34 wandering NPCs, 20-minute days |
-| Money loop | Search trash cans for bottles, sell them to Gus outside for $2 each |
+| World | Districts around a central table pit, 34 wandering NPCs, 20-minute days |
+| Bottles | Search trash cans, sell to Gus outside for $2 each. No risk, low pay |
+| Pickpocketing | Walk up to any wandering NPC and stop the needle on the gold zone. Miss and you're fined and gain heat |
+| Heat | Caught 3 times in a day: barred from gambling until the day resets. Jobs stay open |
+| Skill tree | Bought with money (star button). Wider pickpocket zone, smaller fines, more bottles, faster searches, walk speed |
+| Slots | Every slot machine is playable: $1 / $5 / $25 bets, pays back about 91.5% over time |
+| Gifting | Stand next to a friend and give them money |
 
-No gambling yet. Slots, tables, jobs, the shop and the apartment come next.
+Still to come: the other table games, the waiter job, the shop, the apartment.
 
 ## Controls
 
@@ -24,6 +29,7 @@ No gambling yet. Slots, tables, jobs, the shop and the apartment come next.
 | Interact | E or Space | Gold button |
 | Chat | Enter | Speech-bubble button |
 | Close | Esc | "Not now" / tap the option |
+| Skills | Star button, top right | Star button, top right |
 
 On a phone, "Add to Home Screen" gives you a full-screen, landscape-locked app.
 
@@ -61,7 +67,7 @@ Needs [Node.js](https://nodejs.org) 20 or newer.
 ```
 npm install
 npm run preview        # builds, then serves the game at http://localhost:8787
-npm test               # in a second terminal: 30 automated server checks
+npm test               # in a second terminal: 45 automated server checks (takes a few minutes)
 ```
 
 For live-reloading while editing: `npm run dev:server` in one terminal and
@@ -70,11 +76,18 @@ For live-reloading while editing: `npm run dev:server` in one terminal and
 To watch a day reset without waiting 20 minutes:
 `npx wrangler dev --var DAY_LENGTH_MS:15000`
 
+To give new accounts starting money while you try the games:
+`npx wrangler dev --var START_MONEY:500` (on the live game, add a variable
+named `START_MONEY` in the Worker's settings; remove it when you're done).
+
 ## Things you can tune without touching game code
 
 The floor plan lives in `src/shared/map.ts`: rooms are carved from ovals and
 rectangles, walls are generated around them, and every build checks that
 nothing is placed on a wall or cut off from the front door.
+
+`src/shared/economy.ts` holds the balance: skill costs and effects, pickpocket
+odds, loot and fines, and the slot machine's paytable.
 
 `src/shared/config.ts` holds the numbers: walk speed, day length, bottle price,
 how many bottles you can carry, trash refill time, max players, NPC count.

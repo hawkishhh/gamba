@@ -44,6 +44,7 @@
         <div class="hud-left">
           <div class="pill" id="pill-money"><i class="ico coin"></i><span id="money">$0</span></div>
           <div class="pill" id="pill-bottles"><i class="ico bottle"></i><span id="bottles">0/12</span></div>
+          <div class="pill" id="pill-heat" title="Heat: get caught 3 times in a day and you are barred from gambling until the reset"><i class="ico eye"></i><span class="pips"><i></i><i></i><i></i></span></div>
         </div>
         <div class="hud-mid">
           <div class="pill clock">
@@ -52,6 +53,7 @@
           </div>
         </div>
         <div class="hud-right">
+          <button class="pill" id="btn-skills" title="Skills">&#9733;<span class="wide"> Skills</span></button>
           <button class="pill" id="btn-players" title="Who's here"><i class="dot"></i><span id="online">1</span></button>
           <div class="pill" id="pill-ping" title="Connection delay"><span id="ping">--</span></div>
           <button class="pill" id="btn-menu" aria-label="Menu">&#9776;</button>
@@ -80,6 +82,42 @@
         <div class="dlg-name" id="dlg-name"></div>
         <div class="dlg-text" id="dlg-text"></div>
         <div class="dlg-opts" id="dlg-opts"></div>
+      </div>
+
+      <!-- pickpocket timing wheel -->
+      <div id="wheel" class="screenlet" hidden>
+        <div class="wheel-box">
+          <div class="wheel-title">Pickpocket</div>
+          <canvas id="wheel-canvas" width="240" height="240"></canvas>
+          <div class="wheel-msg" id="wheel-msg"></div>
+        </div>
+      </div>
+
+      <!-- slot machine -->
+      <div id="slots" class="screenlet" hidden>
+        <div class="slot-cab">
+          <div class="slot-top"><span>LUCKY</span><span class="sevens">7 7 7</span><span>GAMBA</span></div>
+          <div class="slot-main">
+            <div class="slot-left">
+              <div class="reels"><div class="reel"><img id="reel0" alt="" /></div><div class="reel"><img id="reel1" alt="" /></div><div class="reel"><img id="reel2" alt="" /></div></div>
+              <div class="slot-msg" id="slot-msg">&nbsp;</div>
+              <div class="slot-row">
+                <div class="bets" id="slot-bets"></div>
+                <button id="slot-spin" class="primary">SPIN</button>
+              </div>
+              <div class="slot-row foot"><span>Balance <b id="slot-balance">$0</b></span><button id="slot-leave" class="plain">Leave</button></div>
+            </div>
+            <div class="paytable" id="slot-pay"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- skill tree -->
+      <div id="skills" class="screenlet" hidden>
+        <div class="skills-box">
+          <div class="skills-head"><b>Skills</b><span>You have <b id="skills-money">$0</b></span><button id="skills-close" class="plain">Close</button></div>
+          <div class="skills-body" id="skills-body"></div>
+        </div>
       </div>
 
       <!-- touch controls -->

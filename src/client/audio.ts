@@ -87,6 +87,7 @@ export const sfx = {
    * speaker's base note, so every character has a recognisable voice.
    */
   babble(ch: string, base: number) {
+    if (!base) return;
     const code = ch.toLowerCase().charCodeAt(0);
     if (code < 97 || code > 122) return;
     const vowel = 'aeiou'.includes(ch.toLowerCase());

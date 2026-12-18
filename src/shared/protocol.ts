@@ -1,5 +1,7 @@
 // Wire protocol. Every WebSocket frame is one JSON object with a `t` field.
 
+import type { SkillKey, Skills } from './economy';
+
 export type Dir = 0 | 1 | 2 | 3; // down, left, right, up
 
 export interface PlayerInfo {
@@ -29,6 +31,14 @@ export type ClientMsg =
   | { t: 'chat'; s: string }
   | { t: 'act'; k: 'trash'; id: number }
   | { t: 'act'; k: 'sell' }
+  | { t: 'buy'; k: SkillKey }
+  /** try to pickpocket wandering NPC number i */
+  | { t: 'pick'; i: number }
+  /** stop the pickpocket wheel; ms = how long it had been spinning on your screen */
+  | { t: 'stop'; ms: number }
+  /** spin slot machine number `at` (index among the map's slot machines) */
+  | { t: 'slot'; at: number; bet: number }
+  | { t: 'gift'; to: number; amount: number }
   | { t: 'ping'; n: number };
 
 // ---------- server -> client ----------
@@ -41,6 +51,8 @@ export type ServerMsg =
       y: number;
       money: number;
       bottles: number;
+      skills: Skills;
+      heat: number;
       players: PlayerInfo[];
       npcs: NpcInfo[];
       /** which trash cans currently hold bottles */
@@ -56,7 +68,15 @@ export type ServerMsg =
   | { t: 's'; p: [number, number, number, Dir, 0 | 1][] }
   | { t: 'npc'; i: number; x: number; y: number; tx: number; ty: number }
   | { t: 'chat'; id: number; name: string; s: string }
-  | { t: 'me'; money: number; bottles: number; gain?: number; found?: number }
+  | { t: 'me'; money: number; bottles: number; skills: Skills; heat: number; gain?: number; found?: number }
+  /** the pickpocket wheel: hit zone centred on `target` (0..1) and `win` wide */
+  | { t: 'check'; win: number; target: number; period: number; turns: number }
+  | { t: 'pickres'; result: 'hit' | 'caught' | 'nerve'; amount: number; fine: number }
+  | { t: 'slotres'; reels: number[]; mult: number; win: number; bet: number }
+  /** text that floats up over a player's head, shown to everyone */
+  | { t: 'pop'; id: number; s: string; good: boolean }
+  /** an NPC says something */
+  | { t: 'nsay'; i: number; s: string }
   | { t: 'busy'; ms: number; k: 'trash'; id: number }
   | { t: 'trash'; id: number; has: boolean }
   | { t: 'day'; day: number; dayElapsed: number }

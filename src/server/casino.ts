@@ -5,7 +5,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './index';
 import {
-  BOTTLE_CARRY_CAP,
   BOTTLE_PRICE,
   CHAT_MAX_LEN,
   DAY_LENGTH_MS,
@@ -15,15 +14,35 @@ import {
   NPC_COUNT,
   NPC_SPEED,
   PIN_RE,
-  PLAYER_SPEED,
-  RUMMAGE_MS,
   TICK_MS,
   TILE,
   TRASH_REFILL_MAX_MS,
   TRASH_REFILL_MIN_MS,
   USERNAME_RE,
 } from '../shared/config';
-import { MAP_H, MAP_W, NPC_TILES, SPAWN, T, blocked, lineClear, objCenter, rng, staticNpcs, tileAt, trashCans } from '../shared/map';
+import { MAP_H, MAP_W, NPC_TILES, SPAWN, T, blocked, lineClear, objCenter, rng, slotMachines, staticNpcs, tileAt, trashCans } from '../shared/map';
+import {
+  HEAT_MAX,
+  PICK_LOOT_MAX,
+  PICK_LOOT_MIN,
+  PICK_PERIOD_MS,
+  PICK_TURNS,
+  PICK_WARY_MS,
+  SKILLS,
+  SLOT_BETS,
+  bottleCap,
+  buyBlocker,
+  lvl,
+  pickFine,
+  pickWindow,
+  playerSpeed,
+  rummageMs,
+  slotMultiplier,
+  spinReel,
+  wheelDistance,
+  type SkillKey,
+  type Skills,
+} from '../shared/economy';
 import type { AuthResponse, ClientMsg, Dir, NpcInfo, PlayerInfo, ServerMsg } from '../shared/protocol';
 
 interface Player {
@@ -37,6 +56,12 @@ interface Player {
   mv: boolean;
   money: number;
   bottles: number;
+  skills: Skills;
+  heat: number;
+  /** a pickpocket wheel currently spinning for this player */
+  check: { npc: number; startedAt: number; win: number; target: number } | null;
+  lastPickAt: number;
+  lastSlotAt: number;
   lastMoveAt: number;
   posDirty: boolean;
   saveDirty: boolean;
@@ -62,6 +87,7 @@ interface Npc {
   startAt: number;
   arriveAt: number;
   nextAt: number;
+  waryUntil: number;
 }
 
 interface AccountRow {
@@ -75,6 +101,9 @@ interface AccountRow {
   y: number | null;
   fails: number;
   lock_until: number;
+  skills: string | null;
+  heat: number | null;
+  heat_day: number | null;
   [k: string]: SqlStorageValue;
 }
 
@@ -160,6 +189,14 @@ export class Casino extends DurableObject<Env> {
       );
       CREATE TABLE IF NOT EXISTS world (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     `);
+    // Columns added after the first release. Existing databases get them here.
+    for (const col of ["skills TEXT NOT NULL DEFAULT '{}'", 'heat INTEGER NOT NULL DEFAULT 0', 'heat_day INTEGER NOT NULL DEFAULT 0']) {
+      try {
+        this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${col}`);
+      } catch {
+        /* already there */
+      }
+    }
     for (const row of this.sql.exec<{ k: string; v: string }>('SELECT k, v FROM world')) {
       if (row.k === 'day') this.day = Number(row.v) || 1;
       if (row.k === 'dayElapsed') this.dayElapsed = Number(row.v) || 0;
@@ -233,9 +270,10 @@ export class Casino extends DurableObject<Env> {
     if (count >= MAX_ACCOUNTS) return { ok: false, error: 'This casino is not taking new members right now.' };
     const salt = randomHex(8);
     const pinHash = await hashPin(salt, pin);
+    const startMoney = Math.max(0, Math.floor(Number(this.env.START_MONEY) || 0));
     this.sql.exec(
-      'INSERT INTO accounts (username, name, salt, pin_hash, created) VALUES (?, ?, ?, ?, ?)',
-      key, name, salt, pinHash, Date.now(),
+      'INSERT INTO accounts (username, name, salt, pin_hash, created, money) VALUES (?, ?, ?, ?, ?, ?)',
+      key, name, salt, pinHash, Date.now(), startMoney,
     );
     return { ok: true, token: this.newSession(key), name };
   }
@@ -392,6 +430,21 @@ export class Casino extends DurableObject<Env> {
         if (msg.k === 'trash') this.onRummage(p, msg.id, now);
         else if (msg.k === 'sell') this.onSell(p);
         break;
+      case 'buy':
+        this.onBuy(p, msg.k);
+        break;
+      case 'pick':
+        this.onPick(p, msg.i, now);
+        break;
+      case 'stop':
+        this.onStop(p, msg.ms, now);
+        break;
+      case 'slot':
+        this.onSlot(p, msg.at, msg.bet, now);
+        break;
+      case 'gift':
+        this.onGift(p, msg.to, msg.amount);
+        break;
       case 'ping':
         this.send(p.ws, { t: 'pong', n: Number(msg.n) || 0 });
         break;
@@ -436,6 +489,12 @@ export class Casino extends DurableObject<Env> {
       mv: false,
       money: acct.money,
       bottles: acct.bottles,
+      skills: this.parseSkills(acct.skills),
+      // heat belongs to the day it was earned on
+      heat: acct.heat_day === this.day ? (acct.heat ?? 0) : 0,
+      check: null,
+      lastPickAt: 0,
+      lastSlotAt: 0,
       lastMoveAt: now,
       posDirty: false,
       saveDirty: false,
@@ -460,6 +519,8 @@ export class Casino extends DurableObject<Env> {
       y: p.y,
       money: p.money,
       bottles: p.bottles,
+      skills: p.skills,
+      heat: p.heat,
       players: [...this.players.values()].filter((o) => o !== p).map((o) => this.info(o)),
       npcs: this.npcs.map((n) => this.npcInfo(n, now)),
       trash: this.trash.map((c) => c.has),
@@ -483,7 +544,7 @@ export class Casino extends DurableObject<Env> {
     const dt = Math.min(now - p.lastMoveAt, 1000);
     // Generous allowance: honest clients on a shaky connection must never
     // rubber-band, but teleporting across the map is refused.
-    const maxDist = PLAYER_SPEED * (dt / 1000) * 1.75 + 14;
+    const maxDist = playerSpeed(p.skills) * (dt / 1000) * 1.75 + 14;
     const dist = Math.hypot(x - p.x, y - p.y);
     if (dist > maxDist || blocked(x, y) || p.busy) {
       if (dist > 0.5) this.send(p.ws, { t: 'fix', x: p.x, y: p.y });
@@ -517,7 +578,7 @@ export class Casino extends DurableObject<Env> {
     if (!can || p.busy) return;
     const c = objCenter(trashCans[i]);
     if (!this.near(p, c.x, c.y)) return;
-    if (p.bottles >= BOTTLE_CARRY_CAP) {
+    if (p.bottles >= bottleCap(p.skills)) {
       this.send(p.ws, { t: 'toast', s: "You can't carry any more bottles. Gus outside buys them." });
       return;
     }
@@ -529,18 +590,19 @@ export class Casino extends DurableObject<Env> {
     can.has = false;
     can.refillAt = now + TRASH_REFILL_MIN_MS + Math.random() * (TRASH_REFILL_MAX_MS - TRASH_REFILL_MIN_MS);
     this.broadcast({ t: 'trash', id: i, has: false });
-    p.busy = { until: now + RUMMAGE_MS, trashId: i };
+    const ms = rummageMs(p.skills);
+    p.busy = { until: now + ms, trashId: i };
     p.mv = false;
     p.posDirty = true;
-    this.send(p.ws, { t: 'busy', ms: RUMMAGE_MS, k: 'trash', id: i });
+    this.send(p.ws, { t: 'busy', ms, k: 'trash', id: i });
   }
 
   private finishRummage(p: Player) {
     p.busy = null;
-    const found = Math.min(1 + Math.floor(Math.random() * 3), BOTTLE_CARRY_CAP - p.bottles);
+    const found = Math.min(1 + Math.floor(Math.random() * 3), bottleCap(p.skills) - p.bottles);
     p.bottles += found;
     this.savePlayer(p); // inventory changes are written straight away
-    this.send(p.ws, { t: 'me', money: p.money, bottles: p.bottles, found });
+    this.sendMe(p, { found });
   }
 
   private onSell(p: Player) {
@@ -554,7 +616,155 @@ export class Casino extends DurableObject<Env> {
     p.money += gain;
     p.bottles = 0;
     this.savePlayer(p);
-    this.send(p.ws, { t: 'me', money: p.money, bottles: p.bottles, gain });
+    this.sendMe(p, { gain });
+  }
+
+
+  // ------------------------------------------------- skills, theft, slots
+
+  private parseSkills(raw: string | null): Skills {
+    const out: Skills = {};
+    try {
+      const obj = JSON.parse(raw || '{}') as Record<string, unknown>;
+      for (const def of SKILLS) {
+        const v = Math.floor(Number(obj[def.key]));
+        if (v > 0) out[def.key] = Math.min(v, def.costs.length);
+      }
+    } catch {
+      /* corrupt value: start with no skills rather than crash */
+    }
+    return out;
+  }
+
+  private sendMe(p: Player, extra: { gain?: number; found?: number } = {}) {
+    this.send(p.ws, { t: 'me', money: p.money, bottles: p.bottles, skills: p.skills, heat: p.heat, ...extra });
+  }
+
+  /** Text that floats over a player's head for everyone to see. */
+  private pop(p: Player, s: string, good: boolean) {
+    this.broadcast({ t: 'pop', id: p.id, s, good });
+  }
+
+  private onBuy(p: Player, key: unknown) {
+    const def = SKILLS.find((d) => d.key === key);
+    if (!def) return;
+    const why = buyBlocker(p.skills, p.money, def.key as SkillKey);
+    if (why) {
+      this.send(p.ws, { t: 'toast', s: why });
+      return;
+    }
+    const level = lvl(p.skills, def.key);
+    p.money -= def.costs[level];
+    p.skills[def.key] = level + 1;
+    this.savePlayer(p);
+    this.sendMe(p);
+    this.pop(p, `${def.name} ${level + 1}`, true);
+  }
+
+  private onPick(p: Player, rawI: unknown, now: number) {
+    const n = this.npcs[Number(rawI)];
+    if (!n || p.check || p.busy || now - p.lastPickAt < 1500) return;
+    const pos = this.npcPos(n, now);
+    // The NPC is moving and the two screens are never perfectly in step, so be generous.
+    if (Math.hypot(p.x - pos.x, p.y - pos.y) > INTERACT_RANGE + 22) return;
+    p.lastPickAt = now;
+    if (now < n.waryUntil) {
+      this.send(p.ws, { t: 'toast', s: "They're keeping a hand on their wallet. Try someone else." });
+      return;
+    }
+    n.waryUntil = now + PICK_WARY_MS;
+    // The mark stops walking while you work.
+    n.x = n.tx = Math.round(pos.x);
+    n.y = n.ty = Math.round(pos.y);
+    n.startAt = n.arriveAt = now;
+    n.nextAt = now + PICK_PERIOD_MS * PICK_TURNS + 2500;
+    this.broadcast({ t: 'npc', i: n.i, x: n.x, y: n.y, tx: n.tx, ty: n.ty });
+
+    const win = pickWindow(p.skills);
+    const target = 0.3 + Math.random() * 0.6;
+    p.check = { npc: n.i, startedAt: now, win, target };
+    this.send(p.ws, { t: 'check', win, target, period: PICK_PERIOD_MS, turns: PICK_TURNS });
+  }
+
+  private onStop(p: Player, rawMs: unknown, now: number) {
+    const c = p.check;
+    if (!c) return;
+    p.check = null;
+    const ms = Number(rawMs);
+    const serverMs = now - c.startedAt;
+    // The player's own stopwatch decides where the needle was (so a slow
+    // connection doesn't rob them), but it has to agree with ours.
+    const plausible = Number.isFinite(ms) && ms >= 120 && ms <= serverMs + 150 && serverMs - ms <= 2000 && ms <= PICK_PERIOD_MS * PICK_TURNS;
+    if (!plausible) {
+      this.send(p.ws, { t: 'pickres', result: 'nerve', amount: 0, fine: 0 });
+      return;
+    }
+    const needle = (ms / PICK_PERIOD_MS) % 1;
+    if (wheelDistance(needle, c.target) <= c.win / 2 + 0.004) {
+      const amount = PICK_LOOT_MIN + Math.floor(Math.random() * (PICK_LOOT_MAX - PICK_LOOT_MIN + 1));
+      p.money += amount;
+      this.savePlayer(p);
+      this.send(p.ws, { t: 'pickres', result: 'hit', amount, fine: 0 });
+      this.sendMe(p, { gain: amount });
+      return;
+    }
+    const fine = pickFine(p.skills, p.money);
+    p.money -= fine;
+    p.heat = Math.min(HEAT_MAX, p.heat + 1);
+    this.savePlayer(p);
+    this.send(p.ws, { t: 'pickres', result: 'caught', amount: 0, fine });
+    this.sendMe(p);
+    this.broadcast({ t: 'nsay', i: c.npc, s: ['Hey! Thief!', 'Security!', 'Hands off my wallet!', 'I felt that!'][Math.floor(Math.random() * 4)] });
+    this.pop(p, fine ? `Caught! -$${fine}` : 'Caught!', false);
+    if (p.heat >= HEAT_MAX) this.send(p.ws, { t: 'toast', s: 'Security has had enough of you. No gambling until tomorrow.' });
+  }
+
+  private onSlot(p: Player, rawAt: unknown, rawBet: unknown, now: number) {
+    const machine = slotMachines[Number(rawAt)];
+    const bet = Number(rawBet);
+    if (!machine || !SLOT_BETS.includes(bet) || now - p.lastSlotAt < 900) return;
+    const c = objCenter(machine);
+    if (!this.near(p, c.x, c.y, 8)) return;
+    if (p.heat >= HEAT_MAX) {
+      this.send(p.ws, { t: 'toast', s: 'Security is watching you. No gambling until tomorrow.' });
+      return;
+    }
+    if (p.money < bet) {
+      this.send(p.ws, { t: 'toast', s: "You can't cover that bet." });
+      return;
+    }
+    p.lastSlotAt = now;
+    const reels = [spinReel(Math.random), spinReel(Math.random), spinReel(Math.random)];
+    const mult = slotMultiplier(reels);
+    const win = bet * mult;
+    p.money += win - bet;
+    this.savePlayer(p);
+    this.send(p.ws, { t: 'slotres', reels, mult, win, bet });
+    this.sendMe(p);
+    // Friends nearby see the good ones (after the reels have had time to stop).
+    if (mult >= 5) setTimeout(() => this.players.get(p.id) === p && this.pop(p, `Slots +$${win}`, true), 1900);
+  }
+
+  private onGift(p: Player, rawTo: unknown, rawAmount: unknown) {
+    const to = this.players.get(Number(rawTo));
+    const amount = Math.floor(Number(rawAmount));
+    if (!to || to === p || !Number.isFinite(amount) || amount < 1) return;
+    if (Math.hypot(p.x - to.x, p.y - to.y) > 72) {
+      this.send(p.ws, { t: 'toast', s: `Get closer to ${to.name} first.` });
+      return;
+    }
+    if (amount > p.money) {
+      this.send(p.ws, { t: 'toast', s: "You don't have that much." });
+      return;
+    }
+    p.money -= amount;
+    to.money += amount;
+    this.savePlayer(p);
+    this.savePlayer(to);
+    this.sendMe(p);
+    this.sendMe(to, { gain: amount });
+    this.send(to.ws, { t: 'toast', s: `${p.name} gave you $${amount}.` });
+    this.pop(p, `Gave $${amount} to ${to.name}`, true);
   }
 
   // ----------------------------------------------------------- simulation
@@ -606,6 +816,11 @@ export class Casino extends DurableObject<Env> {
 
     for (const p of this.players.values()) {
       if (p.busy && now >= p.busy.until) this.finishRummage(p);
+      // a pickpocket wheel nobody stopped: the player lost their nerve
+      if (p.check && now > p.check.startedAt + PICK_PERIOD_MS * PICK_TURNS + 1500) {
+        p.check = null;
+        this.send(p.ws, { t: 'pickres', result: 'nerve', amount: 0, fine: 0 });
+      }
     }
 
     for (const n of this.npcs) {
@@ -638,13 +853,21 @@ export class Casino extends DurableObject<Env> {
     }
     this.saveWorld();
     this.broadcast({ t: 'day', day: this.day, dayElapsed: 0 });
+    // A new day wipes everyone's heat: security changes shift.
+    for (const p of this.players.values()) {
+      if (p.heat === 0) continue;
+      p.heat = 0;
+      this.savePlayer(p);
+      this.sendMe(p);
+    }
+    for (const n of this.npcs) n.waryUntil = 0;
   }
 
   private savePlayer(p: Player) {
     p.saveDirty = false;
     this.sql.exec(
-      'UPDATE accounts SET money = ?, bottles = ?, x = ?, y = ? WHERE username = ?',
-      p.money, p.bottles, p.x, p.y, p.key,
+      'UPDATE accounts SET money = ?, bottles = ?, x = ?, y = ?, skills = ?, heat = ?, heat_day = ? WHERE username = ?',
+      p.money, p.bottles, p.x, p.y, JSON.stringify(p.skills), p.heat, this.day, p.key,
     );
   }
 
@@ -670,7 +893,7 @@ export class Casino extends DurableObject<Env> {
       }
     for (let i = 0; i < NPC_COUNT && spots.length; i++) {
       const [x, y] = spots.splice(Math.floor(r() * spots.length), 1)[0];
-      this.npcs.push({ i, seed: 100 + i * 7919, x, y, tx: x, ty: y, startAt: 0, arriveAt: 0, nextAt: 0 });
+      this.npcs.push({ i, seed: 100 + i * 7919, x, y, tx: x, ty: y, startAt: 0, arriveAt: 0, nextAt: 0, waryUntil: 0 });
     }
   }
 

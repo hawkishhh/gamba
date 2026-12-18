@@ -1,12 +1,13 @@
 // The casino floor: draws the world, moves your character, shows everyone else.
 
 import Phaser from 'phaser';
-import { bus, shared } from '../bus';
+import { bus, shared, uiBusy } from '../bus';
 import { moveVector } from '../input';
 import { sfx } from '../audio';
 import type { Net } from '../net';
-import { INTERACT_RANGE, MOVE_SEND_MS, NPC_SPEED, PLAYER_SPEED, TILE } from '../../shared/config';
-import { MAP_H, MAP_W, blocked, lights, objCenter, signs, staticNpcs, trashCans } from '../../shared/map';
+import { INTERACT_RANGE, MOVE_SEND_MS, NPC_SPEED, TILE } from '../../shared/config';
+import { playerSpeed } from '../../shared/economy';
+import { MAP_H, MAP_W, blocked, lights, objCenter, signs, slotMachines, staticNpcs, trashCans } from '../../shared/map';
 import type { Dir, NpcInfo, PlayerInfo, ServerMsg } from '../../shared/protocol';
 import {
   CHAR_H,
@@ -37,7 +38,15 @@ const INK = '#241a2b';
 const WALK_SEQ = [1, 0, 2, 0];
 const DEPTH_UI = 100000;
 
-type Target = { kind: 'trash'; id: number; x: number; y: number } | { kind: 'npc'; key: string; x: number; y: number };
+type Target =
+  | { kind: 'trash'; id: number; x: number; y: number }
+  | { kind: 'npc'; key: string; x: number; y: number }
+  | { kind: 'slot'; id: number; x: number; y: number }
+  | { kind: 'player'; id: number; name: string; x: number; y: number }
+  | { kind: 'mark'; id: number; x: number; y: number };
+
+const TARGET_LABEL: Record<Target['kind'], string> = { trash: 'Search', npc: 'Talk', slot: 'Play', player: 'Give $', mark: 'Pickpocket' };
+const slotCentres = slotMachines.map(objCenter);
 
 /** A character on screen: sprite, shadow, name tag, speech bubble. */
 class Avatar {
@@ -416,6 +425,8 @@ export class CasinoScene extends Phaser.Scene {
       case 'me':
         shared.money = m.money;
         shared.bottles = m.bottles;
+        shared.skills = m.skills;
+        shared.heat = m.heat;
         bus.emit('stats', m);
         if (m.found) {
           this.busyUntil = 0;
@@ -426,12 +437,24 @@ export class CasinoScene extends Phaser.Scene {
         if (m.gain) {
           sfx.coin();
           this.floatText(`+$${m.gain}`, '#f2c94c');
+          // coins fly in from whoever paid you: Gus if you're selling, otherwise whatever you're facing
           const gus = staticNpcs[0];
-          this.burst('coin', gus.x, gus.y - 14, Math.min(8, 2 + Math.floor(m.gain / 4)));
+          const nearGus = Math.hypot(this.me.x - gus.x, this.me.y - gus.y) < 60;
+          const fx = nearGus ? gus.x : (this.target?.x ?? this.me.x);
+          const fy = nearGus ? gus.y - 14 : (this.target?.y ?? this.me.y) - 14;
+          this.burst('coin', fx, fy, Math.min(8, 2 + Math.floor(m.gain / 4)));
         }
         break;
       case 'fix':
         this.me.place(m.x, m.y);
+        break;
+      case 'pop': {
+        const av = m.id === this.myId ? this.me : this.others.get(m.id)?.av;
+        if (av) this.floatText(m.s, m.good ? '#9bf0a8' : '#ff6b6b', av);
+        break;
+      }
+      case 'nsay':
+        this.npcs.get(m.i)?.av.say(m.s);
         break;
       case 'toast':
         this.busyUntil = 0;
@@ -442,8 +465,8 @@ export class CasinoScene extends Phaser.Scene {
 
   // --------------------------------------------------------------- effects
 
-  private floatText(str: string, color: string) {
-    const t = this.worldText(Math.round(this.me.x), Math.round(this.me.y) - 30, str, 7, { color, bold: true }).setOrigin(0.5, 1).setDepth(DEPTH_UI + 5);
+  private floatText(str: string, color: string, over: Avatar = this.me) {
+    const t = this.worldText(Math.round(over.x), Math.round(over.y) - 30, str, 7, { color, bold: true }).setOrigin(0.5, 1).setDepth(DEPTH_UI + 5);
     this.tweens.add({ targets: t, y: t.y - 20, duration: 1100, ease: 'Cubic.easeOut' });
     this.tweens.add({ targets: t, alpha: 0, delay: 750, duration: 350, onComplete: () => this.dropText(t) });
   }
@@ -468,7 +491,7 @@ export class CasinoScene extends Phaser.Scene {
   // --------------------------------------------------------------- actions
 
   private onAction() {
-    if (shared.dialogOpen || shared.locked || this.time.now < this.busyUntil) return;
+    if (uiBusy() || shared.locked || this.time.now < this.busyUntil) return;
     const t = this.target;
     if (!t) return;
     if (t.kind === 'trash') {
@@ -478,9 +501,10 @@ export class CasinoScene extends Phaser.Scene {
         return;
       }
       this.net.send({ t: 'act', k: 'trash', id: t.id });
-    } else {
-      bus.emit('talk', t.key);
-    }
+    } else if (t.kind === 'npc') bus.emit('talk', t.key);
+    else if (t.kind === 'slot') bus.emit('open-slots', t.id);
+    else if (t.kind === 'player') bus.emit('give', { id: t.id, name: t.name });
+    else if (t.kind === 'mark') this.net.send({ t: 'pick', i: t.id });
   }
 
   private findTarget(): Target | null {
@@ -503,6 +527,28 @@ export class CasinoScene extends Phaser.Scene {
         best = { kind: 'npc', key: n.key, x: n.x, y: n.y - 4 };
       }
     }
+    slotCentres.forEach((c, i) => {
+      const d = Math.hypot(px - c.x, py - c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { kind: 'slot', id: i, x: c.x, y: c.y };
+      }
+    });
+    // People come last: you have to be right next to someone to give or to steal.
+    for (const [id, r] of this.others) {
+      const d = Math.hypot(px - r.av.x, py - (r.av.y - 4));
+      if (d < 22 && d + 4 < bestD) {
+        bestD = d + 4;
+        best = { kind: 'player', id, name: r.name, x: r.av.x, y: r.av.y - 4 };
+      }
+    }
+    for (const [i, n] of this.npcs) {
+      const d = Math.hypot(px - n.av.x, py - (n.av.y - 4));
+      if (d < 20 && d + 8 < bestD) {
+        bestD = d + 8;
+        best = { kind: 'mark', id: i, x: n.av.x, y: n.av.y - 4 };
+      }
+    }
     return best;
   }
 
@@ -518,8 +564,9 @@ export class CasinoScene extends Phaser.Scene {
     const me = this.me;
     let moved = false;
     if (v.x !== 0 || v.y !== 0) {
-      const dx = v.x * PLAYER_SPEED * dt;
-      const dy = v.y * PLAYER_SPEED * dt;
+      const speed = playerSpeed(shared.skills);
+      const dx = v.x * speed * dt;
+      const dy = v.y * speed * dt;
       if (dx !== 0 && !blocked(me.x + dx, me.y)) {
         me.x += dx;
         moved = true;
@@ -574,14 +621,13 @@ export class CasinoScene extends Phaser.Scene {
     }
 
     // --- what can you interact with right now? ---
-    const t = shared.dialogOpen ? null : this.findTarget();
-    const key = (x: Target | null) => (x ? x.kind + (x.kind === 'trash' ? x.id : x.key) : '');
-    if (key(t) !== key(this.target)) {
-      this.target = t;
-      bus.emit('target', t ? (t.kind === 'trash' ? 'Search' : 'Talk') : null);
-    }
+    const t = uiBusy() ? null : this.findTarget();
+    const key = (x: Target | null) => (x ? x.kind + (x.kind === 'npc' ? x.key : x.id) : '');
+    const changed = key(t) !== key(this.target);
+    this.target = t; // refreshed every frame, because people move
+    if (changed) bus.emit('target', t ? TARGET_LABEL[t.kind] : null);
     if (t && !busy) {
-      this.marker.setVisible(true).setPosition(t.x, t.y - (t.kind === 'trash' ? 22 : 34) + Math.round(Math.sin(time / 160) * 2));
+      this.marker.setVisible(true).setPosition(Math.round(t.x), Math.round(t.y) - (t.kind === 'trash' ? 22 : 34) + Math.round(Math.sin(time / 160) * 2));
     } else this.marker.setVisible(false);
 
     // --- "searching..." progress bar ---

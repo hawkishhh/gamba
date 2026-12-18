@@ -5,7 +5,8 @@ import { bus, shared } from './bus';
 import { stick } from './input';
 import { isMuted, setMuted, sfx, unlockAudio } from './audio';
 import type { Net } from './net';
-import { BOTTLE_CARRY_CAP, BOTTLE_PRICE, DAY_LENGTH_MS } from '../shared/config';
+import { BOTTLE_PRICE, DAY_LENGTH_MS } from '../shared/config';
+import { HEAT_MAX, bottleCap } from '../shared/economy';
 import type { ServerMsg } from '../shared/protocol';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -63,8 +64,13 @@ function setMoney(target: number, animate: boolean) {
 }
 
 function setBottles(n: number, animate: boolean) {
-  $('bottles').textContent = `${n}/${BOTTLE_CARRY_CAP}`;
+  $('bottles').textContent = `${n}/${bottleCap(shared.skills)}`;
   if (animate) bump('pill-bottles');
+}
+
+function setHeat(heat: number) {
+  document.querySelectorAll('#pill-heat .pips i').forEach((el, i) => el.classList.toggle('on', i < heat));
+  $('pill-heat').classList.toggle('max', heat >= HEAT_MAX);
 }
 
 function bump(id: string) {
@@ -212,14 +218,15 @@ let targetLabel: string | null = null;
 
 function refreshActionButton() {
   const btn = $<HTMLButtonElement>('btn-action');
-  const label = shared.dialogOpen ? 'OK' : targetLabel;
+  const screenLabel: Record<string, string | null> = { wheel: 'Grab!', slots: 'Spin', skills: null };
+  const label = shared.dialogOpen ? 'OK' : shared.screen ? screenLabel[shared.screen] ?? null : targetLabel;
   btn.disabled = !label;
   btn.textContent = label ?? '\u00a0';
   btn.classList.toggle('pulse', !!label && !shared.dialogOpen);
   $('btn-chat').style.visibility = shared.dialogOpen ? 'hidden' : 'visible';
 
   const hint = $('hint');
-  if (shared.dialogOpen) hint.textContent = '';
+  if (shared.dialogOpen || shared.screen) hint.textContent = '';
   else if (targetLabel) hint.innerHTML = `<kbd>E</kbd> ${targetLabel}`;
   else if (performance.now() < introHintUntil) hint.innerHTML = '<kbd>WASD</kbd> move &nbsp; <kbd>E</kbd> interact &nbsp; <kbd>Enter</kbd> chat';
   else hint.textContent = '';
@@ -297,9 +304,14 @@ export function initUI(net: Net, onLogout: () => void) {
 
   // --- messages from the server that the interface cares about ---
   net.onMessage = (m: ServerMsg) => {
+    bus.emit('net', m);
     if (m.t === 'welcome') {
       shared.money = m.money;
       shared.bottles = m.bottles;
+      shared.skills = m.skills;
+      shared.heat = m.heat;
+      shared.holdStats = false;
+      setHeat(m.heat);
       shared.name = m.name;
       setMoney(m.money, false);
       setBottles(m.bottles, false);
@@ -314,9 +326,29 @@ export function initUI(net: Net, onLogout: () => void) {
   };
   setInterval(drawClock, 500);
 
-  bus.on('stats', (m: { money: number; bottles: number }) => {
-    if (m.money !== shownMoney) setMoney(m.money, true);
-    setBottles(m.bottles, true);
+  let lastBottles = -1;
+  const applyStats = () => {
+    if (shared.holdStats) return; // a slot machine is mid-spin; it will flush us when the reels stop
+    if (shared.money !== shownMoney) setMoney(shared.money, true);
+    setBottles(shared.bottles, shared.bottles !== lastBottles);
+    lastBottles = shared.bottles;
+    setHeat(shared.heat);
+  };
+  bus.on('stats', applyStats);
+  bus.on('stats-flush', applyStats);
+  bus.on('ui-changed', refreshActionButton);
+
+  // giving money to another player reuses the dialog box
+  bus.on('give', (who: { id: number; name: string }) => {
+    const amounts = [1, 5, 25, 100].filter((a) => a <= shared.money);
+    if (!amounts.length) {
+      openDialog('Give money', `You have nothing to give ${who.name}.`, [{ label: 'OK' }], 0);
+      return;
+    }
+    openDialog('Give money', `Give ${who.name} some money? You have $${shared.money.toLocaleString('en-US')}.`, [
+      ...amounts.map((a) => ({ label: `$${a}`, run: () => net.send({ t: 'gift', to: who.id, amount: a }) })),
+      { label: 'Cancel' },
+    ], 0);
   });
   bus.on('toast', (s: string) => toast(s));
   bus.on('chatline', addChatLine);
@@ -331,13 +363,15 @@ export function initUI(net: Net, onLogout: () => void) {
   bus.on('action', () => {
     if (shared.dialogOpen) {
       if (dlgOptions.length) choose(dlgOptions[0]);
-    } else bus.emit('world-action');
+    } else if (shared.screen) bus.emit('screen-action');
+    else bus.emit('world-action');
   });
   bus.on('escape', () => {
     if (shared.dialogOpen) {
       if (dlgDone) closeDialog();
       else finishTyping();
-    } else closeChat();
+    } else if (shared.screen) bus.emit('screen-escape');
+    else closeChat();
     $('panel-menu').hidden = true;
     $('panel-players').hidden = true;
   });

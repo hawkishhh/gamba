@@ -1,7 +1,7 @@
 // Movement input from the keyboard and the on-screen joystick, merged into one
 // direction vector. Action presses go out on the bus.
 
-import { bus, shared } from './bus';
+import { bus, shared, uiBusy } from './bus';
 
 const held = new Set<string>();
 export const stick = { x: 0, y: 0 };
@@ -32,7 +32,7 @@ export function initKeyboard() {
       bus.emit('action');
     } else if (e.code === 'Enter') {
       e.preventDefault();
-      bus.emit(shared.dialogOpen ? 'action' : 'chat-open');
+      bus.emit(uiBusy() ? 'action' : 'chat-open');
     } else if (e.code === 'Escape') {
       bus.emit('escape');
     }
@@ -45,7 +45,7 @@ export function initKeyboard() {
 
 /** Current movement direction, length 0..1. */
 export function moveVector(): { x: number; y: number } {
-  if (shared.locked) return { x: 0, y: 0 };
+  if (shared.locked || uiBusy()) return { x: 0, y: 0 };
   let x = stick.x;
   let y = stick.y;
   if (!typing()) {

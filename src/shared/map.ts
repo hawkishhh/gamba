@@ -365,6 +365,8 @@ function build() {
 build();
 
 export const trashCans: MapObj[] = objects.filter((o) => o.type === 'trash');
+/** Slot machines, in a fixed order both sides agree on. */
+export const slotMachines: MapObj[] = objects.filter((o) => o.type === 'slot');
 
 /** Where new characters appear: just inside the front doors. */
 export const SPAWN = { x: 60 * TILE, y: 77 * TILE + 8 };
