@@ -60,6 +60,19 @@ To switch that on, add a **secret** named `ADMIN_KEY` to the Worker (Settings ->
 Variables and Secrets) with a long password only you know. Until you do, the
 reset page refuses everything.
 
+### If pushes stop deploying
+
+If Settings -> Builds in Cloudflare shows "This project is disconnected from
+your Git account", new commits won't build (the live game keeps running). Fix:
+
+1. Settings -> Builds -> **Manage** next to the repository, then uninstall
+   "Cloudflare Workers and Pages" on the GitHub page that opens.
+2. In Workers & Pages: **Create application** -> **Pages** -> **Connect to Git**
+   -> **+ Add account**, and install it on your GitHub account again. Don't
+   create anything; leave once your account is listed.
+3. Back in the Worker's Settings -> Builds, reconnect the repository if needed
+   (branch `main`, build `npm run build`, deploy `npx wrangler deploy`).
+
 ## Running it on your own computer (optional)
 
 Needs [Node.js](https://nodejs.org) 20 or newer.
