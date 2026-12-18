@@ -10,7 +10,7 @@
 // The server allows 20 sign-in requests a minute per IP address, so wait a
 // minute between runs.
 
-import { MAP_H, MAP_W, blocked, objects, slotMachines, staticNpcs, trashCans } from '../src/shared/map';
+import { MAP_H, MAP_W, blocked, objects, slotMachines, staticNpcs, stationDistance, stations, trashCans } from '../src/shared/map';
 import { HEAT_MAX, MARK_TIERS, slotMultiplier, slotReturn } from '../src/shared/economy';
 
 const BASE = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, '');
@@ -367,6 +367,53 @@ check('at max heat, security bars you from gambling', /Security/.test((await a.w
 a.send({ t: 'act', k: 'trash', id: 0 });
 await sleep(200);
 sold.money = money; // what "money survives reconnect" should now expect
+
+console.log('\nTables');
+{
+  const st = stations.find((x) => x.game === 'roulette')!;
+  b.msgs = [];
+  b.send({ t: 'tjoin', k: st.id });
+  await sleep(300);
+  check('cannot join a table from across the room', !b.msgs.some((m) => m.t === 'table'));
+  let best: [number, number] = [0, 0];
+  let bd = 1e9;
+  for (let ty = Math.floor(st.y0 / 16) - 1; ty <= Math.floor(st.y1 / 16) + 1; ty++)
+    for (let tx = Math.floor(st.x0 / 16) - 1; tx <= Math.floor(st.x1 / 16) + 1; tx++) {
+      if (!canStand(tx, ty)) continue;
+      const d = stationDistance(st, tx * 16 + 8, ty * 16 + 7);
+      if (d < bd) { bd = d; best = [tx, ty]; }
+    }
+  await b.goTile(...best);
+  b.send({ t: 'act', k: 'trash', id: 0 }); // harmless nudge so the server reports our balance
+  b.msgs = [];
+  b.send({ t: 'tjoin', k: st.id });
+  const first = await b.wait((m) => m.t === 'table');
+  check('walking up to the roulette table opens it', first?.game === 'roulette' && first?.s?.phase === 'bet', JSON.stringify(first)?.slice(0, 200));
+  check('others are told you sat down', !!(await a.wait((m) => m.t === 'at' && m.g === 'roulette')));
+  b.send({ t: 'g', a: 'bet', spot: 'red', amt: 1 });
+  const afterBet = await b.wait((m) => m.t === 'table' && m.s?.mine?.red === 1);
+  const m0 = (await b.wait((m) => m.t === 'me'))?.money;
+  check('a bet lands on the layout and leaves your wallet', !!afterBet && typeof m0 === 'number', JSON.stringify({ afterBet: !!afterBet, m0 }));
+  b.msgs = b.msgs.filter((m) => m.t !== 'me');
+  b.send({ t: 'g', a: 'clear' });
+  const m1 = (await b.me())?.money;
+  check('clearing a bet gives the money back', m1 === m0 + 1, `${m0} -> ${m1}`);
+  const px = b.x;
+  b.send({ t: 'm', x: b.x + 4, y: b.y });
+  await sleep(200);
+  b.send({ t: 'g', a: 'bet', spot: 'red', amt: 1 });
+  await b.wait((m) => m.t === 'table' && m.s?.mine?.red === 1);
+  b.send({ t: 'g', a: 'go' });
+  const res = await b.wait((m) => m.t === 'table' && m.s?.phase === 'result', 20000);
+  b.msgs = b.msgs.filter((m) => m.t !== 'me' || m.money !== m0);
+  const won = res?.s?.won;
+  await sleep(2500);
+  const last = b.msgs.filter((m) => m.t === 'me').pop()?.money ?? m0;
+  check('the spin pays or takes exactly the bet', (won === 1 && last === m1 + 1) || (won === -1 && last === m1 - 1), JSON.stringify({ won, m1, last }));
+  b.send({ t: 'tleave' });
+  check('others are told you got up', !!(await a.wait((m) => m.t === 'at' && !m.g)));
+  void px;
+}
 
 console.log('\nPersistence');
 a.close();

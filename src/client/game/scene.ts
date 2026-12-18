@@ -7,7 +7,8 @@ import { sfx } from '../audio';
 import type { Net } from '../net';
 import { INTERACT_RANGE, MOVE_SEND_MS, NPC_SPEED, TILE } from '../../shared/config';
 import { MARK_TIERS, markTier, playerSpeed } from '../../shared/economy';
-import { MAP_H, MAP_W, blocked, lights, objCenter, signs, slotMachines, staticNpcs, trashCans } from '../../shared/map';
+import { MAP_H, MAP_W, blocked, lights, objCenter, signs, slotMachines, staticNpcs, stationDistance, stations, trashCans } from '../../shared/map';
+import { GAME_NAMES, type GameKind } from '../../shared/games';
 import type { Dir, NpcInfo, PlayerInfo, ServerMsg } from '../../shared/protocol';
 import {
   CHAR_H,
@@ -42,10 +43,11 @@ type Target =
   | { kind: 'trash'; id: number; x: number; y: number }
   | { kind: 'npc'; key: string; x: number; y: number }
   | { kind: 'slot'; id: number; x: number; y: number }
+  | { kind: 'station'; id: number; x: number; y: number }
   | { kind: 'player'; id: number; name: string; x: number; y: number }
   | { kind: 'mark'; id: number; x: number; y: number };
 
-const TARGET_LABEL: Record<Target['kind'], string> = { trash: 'Search', npc: 'Talk', slot: 'Play', player: 'Give $', mark: 'Pickpocket' };
+const TARGET_LABEL: Record<Target['kind'], string> = { trash: 'Search', npc: 'Talk', slot: 'Play', station: 'Play', player: 'Give $', mark: 'Pickpocket' };
 const slotCentres = slotMachines.map(objCenter);
 
 /** A character on screen: sprite, shadow, name tag, speech bubble. */
@@ -57,6 +59,7 @@ class Avatar {
   sprite: Phaser.GameObjects.Image;
   private shadow: Phaser.GameObjects.Image;
   private label: Phaser.GameObjects.Text | null = null;
+  private status: Phaser.GameObjects.Text | null = null;
   private bubble: Phaser.GameObjects.Text | null = null;
   private bubbleTimer: Phaser.Time.TimerEvent | null = null;
   private stepClock = Math.random() * 400;
@@ -83,7 +86,8 @@ class Avatar {
     this.sprite.setPosition(px, py).setDepth(py);
     this.shadow.setPosition(px, py - 1).setDepth(py - 0.5);
     this.label?.setPosition(px, py - 23);
-    this.bubble?.setPosition(px, py - (this.label ? 30 : 24));
+    this.status?.setPosition(px, py - 29);
+    this.bubble?.setPosition(px, py - (this.status ? 36 : this.label ? 30 : 24));
   }
 
   say(text: string) {
@@ -112,8 +116,15 @@ class Avatar {
     });
   }
 
+  /** A small line over the name: which game this player is at. */
+  setStatus(text: string | null) {
+    if (this.status) this.scene.dropText(this.status);
+    this.status = text ? this.scene.worldText(Math.round(this.x), Math.round(this.y) - 29, text, 4, { color: '#f2c94c' }).setOrigin(0.5, 1).setDepth(DEPTH_UI) : null;
+  }
+
   destroy() {
     this.sprite.destroy();
+    if (this.status) this.scene.dropText(this.status);
     this.shadow.destroy();
     if (this.label) this.scene.dropText(this.label);
     if (this.bubble) this.scene.dropText(this.bubble);
@@ -344,6 +355,7 @@ export class CasinoScene extends Phaser.Scene {
     const av = new Avatar(this, this.charTexture('p_' + p.name.toLowerCase(), lookFromSeed(nameSeed(p.name))), p.name);
     av.place(p.x, p.y);
     av.dir = p.d;
+    if (p.g) av.setStatus(`at ${GAME_NAMES[p.g].toLowerCase()}`);
     this.others.set(p.id, { av, tx: p.x, ty: p.y, mv: p.mv, name: p.name });
   }
 
@@ -453,6 +465,11 @@ export class CasinoScene extends Phaser.Scene {
         if (av) this.floatText(m.s, m.good ? '#9bf0a8' : '#ff6b6b', av);
         break;
       }
+      case 'at': {
+        const av = m.id === this.myId ? this.me : this.others.get(m.id)?.av;
+        av?.setStatus(m.g ? `at ${GAME_NAMES[m.g as GameKind].toLowerCase()}` : null);
+        break;
+      }
       case 'nsay':
         this.npcs.get(m.i)?.av.say(m.s);
         break;
@@ -503,6 +520,7 @@ export class CasinoScene extends Phaser.Scene {
       this.net.send({ t: 'act', k: 'trash', id: t.id });
     } else if (t.kind === 'npc') bus.emit('talk', t.key);
     else if (t.kind === 'slot') bus.emit('open-slots', t.id);
+    else if (t.kind === 'station') bus.emit('open-table', t.id);
     else if (t.kind === 'player') bus.emit('give', { id: t.id, name: t.name });
     else if (t.kind === 'mark') this.net.send({ t: 'pick', i: t.id });
   }
@@ -534,6 +552,16 @@ export class CasinoScene extends Phaser.Scene {
         best = { kind: 'slot', id: i, x: c.x, y: c.y };
       }
     });
+    for (const st of stations) {
+      const d = stationDistance(st, px, py) + 14; // measured from the table's edge, so add a little to compare fairly
+      if (d < bestD + 2) {
+        bestD = d - 2;
+        best = { kind: 'station', id: st.id, x: (st.x0 + st.x1) / 2, y: st.y0 + 6 };
+      }
+    }
+    // Standing at a table always means the table: friends crowd round the same spot,
+    // and you should still be able to join them.
+    if (best && (best as Target).kind === 'station') return best;
     // People come last: you have to be right next to someone to give or to steal.
     for (const [id, r] of this.others) {
       const d = Math.hypot(px - r.av.x, py - (r.av.y - 4));
@@ -626,7 +654,7 @@ export class CasinoScene extends Phaser.Scene {
     const changed = key(t) !== key(this.target);
     this.target = t; // refreshed every frame, because people move
     // a mark's prompt shows how fat their wallet is: $, $$ or $$$
-    if (changed) bus.emit('target', t ? (t.kind === 'mark' ? `Pickpocket ${MARK_TIERS[markTier(t.id, shared.day)].tag}` : TARGET_LABEL[t.kind]) : null);
+    if (changed) bus.emit('target', t ? (t.kind === 'mark' ? `Pickpocket ${MARK_TIERS[markTier(t.id, shared.day)].tag}` : t.kind === 'station' ? GAME_NAMES[stations[t.id].game] : TARGET_LABEL[t.kind]) : null);
     if (t && !busy) {
       this.marker.setVisible(true).setPosition(Math.round(t.x), Math.round(t.y) - (t.kind === 'trash' ? 22 : 34) + Math.round(Math.sin(time / 160) * 2));
     } else this.marker.setVisible(false);

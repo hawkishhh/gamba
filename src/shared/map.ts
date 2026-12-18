@@ -2,6 +2,7 @@
 // (drawing + local collision) and the server (movement validation, NPCs).
 
 import { TILE } from './config';
+import type { GameKind } from './games';
 
 export const MAP_W = 120;
 export const MAP_H = 100;
@@ -365,6 +366,40 @@ function build() {
 build();
 
 export const trashCans: MapObj[] = objects.filter((o) => o.type === 'trash');
+/** Somewhere you can walk up to and play a game. Several stations can share one table (the sportsbook). */
+export interface Station {
+  id: number;
+  game: GameKind;
+  /** which table this station opens, e.g. "blackjack:2" */
+  table: string;
+  /** footprint in world pixels */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+const STATION_TYPES: Partial<Record<ObjType, GameKind>> = {
+  roulette: 'roulette', blackjack: 'blackjack', craps: 'craps', poker: 'poker', wheel: 'wheel', plinko: 'plinko', armtable: 'arm', tvwall: 'race',
+};
+export const stations: Station[] = [];
+{
+  const n: Record<string, number> = {};
+  for (const o of objects) {
+    let game = STATION_TYPES[o.type];
+    if (o.type === 'kiosk' && o.x > 100) game = 'race'; // the sportsbook betting terminals
+    if (!game) continue;
+    if (tiles[o.y * MAP_W + o.x] === T.GOLD || tiles[(o.y + 1) * MAP_W + o.x] === T.GOLD) continue; // high-limit room: later
+    const index = game === 'race' ? 0 : (n[game] = (n[game] ?? -1) + 1);
+    stations.push({ id: stations.length, game, table: `${game}:${index}`, x0: o.x * TILE, y0: o.y * TILE, x1: (o.x + o.w) * TILE, y1: (o.y + o.h) * TILE });
+  }
+}
+/** Distance from a point to a station's footprint (0 if inside). */
+export function stationDistance(st: Station, x: number, y: number): number {
+  const dx = Math.max(st.x0 - x, 0, x - st.x1);
+  const dy = Math.max(st.y0 - y, 0, y - st.y1);
+  return Math.hypot(dx, dy);
+}
+
 /** Slot machines, in a fixed order both sides agree on. */
 export const slotMachines: MapObj[] = objects.filter((o) => o.type === 'slot');
 

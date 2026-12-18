@@ -219,7 +219,7 @@ let targetLabel: string | null = null;
 
 function refreshActionButton() {
   const btn = $<HTMLButtonElement>('btn-action');
-  const screenLabel: Record<string, string | null> = { wheel: 'Grab!', slots: 'Spin', skills: null };
+  const screenLabel: Record<string, string | null> = { wheel: 'Grab!', slots: 'Spin', skills: null, table: shared.tableAction };
   const label = shared.dialogOpen ? 'OK' : shared.screen ? screenLabel[shared.screen] ?? null : targetLabel;
   btn.disabled = !label;
   btn.textContent = label ?? '\u00a0';

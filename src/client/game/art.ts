@@ -1210,3 +1210,43 @@ export function drawSlotSymbol(i: number): HTMLCanvasElement {
   outerOutline(c, 0, 0, 18, 18);
   return cv;
 }
+
+const SILKS = ['#e23b4a', '#2f6fd0', '#f2c94c', '#2ecc71', '#b98cff', '#ff8a3c'];
+const COATS = ['#7a4a2a', '#2b1d1a', '#b97a52', '#5a3a22', '#d9d2c4', '#8f5d36'];
+
+/** A racehorse with its jockey, facing right. Two frames make a gallop. */
+export function drawHorse(i: number, frame: number): HTMLCanvasElement {
+  const [cv, c] = mk(26, 20);
+  const coat = COATS[i % COATS.length];
+  const dark = shade(coat, -0.3);
+  const P = (x: number, y: number, w: number, hh: number, col: string) => R(c, x + 1, y + 1, w, hh, col);
+  // body, neck, head
+  P(5, 8, 13, 5, coat);
+  P(16, 5, 3, 5, coat);
+  P(18, 3, 5, 4, coat);
+  P(22, 5, 2, 2, coat);
+  P(19, 2, 1, 2, dark);
+  P(21, 4, 1, 1, INK);
+  P(15, 5, 2, 4, dark); // mane
+  // tail
+  P(3, 8, 2, 2, dark);
+  P(2, 9 + (frame ? 1 : 0), 2, 3, dark);
+  // legs
+  if (frame === 0) {
+    P(6, 13, 2, 4, dark); P(4, 15, 2, 2, dark);
+    P(15, 13, 2, 3, dark); P(17, 14, 3, 2, dark);
+    P(9, 13, 2, 3, coat); P(13, 13, 2, 4, coat);
+  } else {
+    P(7, 13, 2, 4, dark); P(8, 16, 2, 1, dark);
+    P(14, 13, 2, 4, dark); P(13, 16, 2, 1, dark);
+    P(10, 13, 2, 2, coat); P(12, 13, 2, 2, coat);
+  }
+  // jockey
+  P(9, 4, 5, 4, SILKS[i % SILKS.length]);
+  P(11, 1, 3, 3, '#f6d3b3');
+  P(11, 0, 4, 2, SILKS[i % SILKS.length]);
+  P(13, 6, 3, 1, '#f6d3b3');
+  outerOutline(c, 0, 0, 26, 20);
+  return cv;
+}
+export const HORSE_SILKS = SILKS;

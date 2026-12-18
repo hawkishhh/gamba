@@ -1,6 +1,7 @@
 // Wire protocol. Every WebSocket frame is one JSON object with a `t` field.
 
 import type { SkillKey, Skills } from './economy';
+import type { GameKind } from './games';
 
 export type Dir = 0 | 1 | 2 | 3; // down, left, right, up
 
@@ -11,6 +12,8 @@ export interface PlayerInfo {
   y: number;
   d: Dir;
   mv: boolean;
+  /** the game they're at a table for, if any */
+  g?: GameKind | null;
 }
 
 export interface NpcInfo {
@@ -39,6 +42,11 @@ export type ClientMsg =
   /** spin slot machine number `at` (index among the map's slot machines) */
   | { t: 'slot'; at: number; bet: number }
   | { t: 'gift'; to: number; amount: number }
+  /** walk up to station number k and open its table */
+  | { t: 'tjoin'; k: number }
+  | { t: 'tleave' }
+  /** an action at the table you're at (bet, hit, fold...) */
+  | { t: 'g'; a: string; [param: string]: unknown }
   | { t: 'ping'; n: number };
 
 // ---------- server -> client ----------
@@ -77,6 +85,12 @@ export type ServerMsg =
   | { t: 'pop'; id: number; s: string; good: boolean }
   /** an NPC says something */
   | { t: 'nsay'; i: number; s: string }
+  /** the table you're at, as you see it (your own cards, your own bets) */
+  | { t: 'table'; game: GameKind; k: string; s: unknown }
+  /** a one-off table event (a plinko ball dropping) */
+  | { t: 'tev'; e: unknown }
+  /** a player sat down at, or left, a game */
+  | { t: 'at'; id: number; g: GameKind | null }
   | { t: 'busy'; ms: number; k: 'trash'; id: number }
   | { t: 'trash'; id: number; has: boolean }
   | { t: 'day'; day: number; dayElapsed: number }

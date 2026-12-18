@@ -26,6 +26,8 @@ export const shared = {
   name: '',
   /** a full game screen that is open (slots, the pickpocket wheel, the skill tree) */
   screen: null as string | null,
+  /** what the action button does at the table that's open (null = nothing) */
+  tableAction: null as string | null,
   /** while true, the money counter waits (so a spinning slot machine isn't spoiled) */
   holdStats: false,
   /** true while a dialog or the chat box has the player's attention */

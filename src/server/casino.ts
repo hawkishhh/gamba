@@ -43,6 +43,12 @@ import {
   type Skills,
 } from '../shared/economy';
 import type { AuthResponse, ClientMsg, Dir, NpcInfo, PlayerInfo, ServerMsg } from '../shared/protocol';
+import { stationDistance, stations } from '../shared/map';
+import type { Host, TP, Table } from './tables/base';
+import { makeRoundTable } from './tables/round';
+import { Craps, Plinko } from './tables/small';
+import { Blackjack } from './tables/blackjack';
+import { Poker } from './tables/poker';
 
 interface Player {
   id: number;
@@ -64,6 +70,11 @@ interface Player {
   lastMoveAt: number;
   posDirty: boolean;
   saveDirty: boolean;
+  /** money changed: written to the database within a couple of seconds */
+  moneyDirty: boolean;
+  /** money currently sitting on a table (bets in play, a poker stack) */
+  held: number;
+  table: Table | null;
   busy: { until: number; trashId: number } | null;
   lastChatAt: number;
   msgWindowStart: number;
@@ -103,6 +114,7 @@ interface AccountRow {
   skills: string | null;
   heat: number | null;
   heat_day: number | null;
+  held: number | null;
   [k: string]: SqlStorageValue;
 }
 
@@ -159,6 +171,7 @@ export class Casino extends DurableObject<Env> {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastTick = 0;
   private lastSave = 0;
+  private lastMoneySave = 0;
 
   private ipHits = new Map<string, { n: number; t: number }>();
 
@@ -189,13 +202,16 @@ export class Casino extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS world (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     `);
     // Columns added after the first release. Existing databases get them here.
-    for (const col of ["skills TEXT NOT NULL DEFAULT '{}'", 'heat INTEGER NOT NULL DEFAULT 0', 'heat_day INTEGER NOT NULL DEFAULT 0']) {
+    for (const col of ["skills TEXT NOT NULL DEFAULT '{}'", 'heat INTEGER NOT NULL DEFAULT 0', 'heat_day INTEGER NOT NULL DEFAULT 0', 'held INTEGER NOT NULL DEFAULT 0']) {
       try {
         this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${col}`);
       } catch {
         /* already there */
       }
     }
+    // The server restarted (an update, usually), so every table is gone. Any money
+    // that was on a table at that moment goes back to its owner.
+    this.sql.exec('UPDATE accounts SET money = money + held, held = 0 WHERE held > 0');
     for (const row of this.sql.exec<{ k: string; v: string }>('SELECT k, v FROM world')) {
       if (row.k === 'day') this.day = Number(row.v) || 1;
       if (row.k === 'dayElapsed') this.dayElapsed = Number(row.v) || 0;
@@ -387,6 +403,7 @@ export class Casino extends DurableObject<Env> {
     if (conn.authTimer) clearTimeout(conn.authTimer);
     const p = conn.player;
     if (p && this.players.get(p.id) === p) {
+      if (p.table) this.leaveTable(p);
       this.players.delete(p.id);
       this.savePlayer(p);
       this.broadcast({ t: 'leave', id: p.id });
@@ -444,6 +461,15 @@ export class Casino extends DurableObject<Env> {
       case 'gift':
         this.onGift(p, msg.to, msg.amount);
         break;
+      case 'tjoin':
+        this.onTableJoin(p, msg.k, now);
+        break;
+      case 'tleave':
+        this.leaveTable(p);
+        break;
+      case 'g':
+        p.table?.act(p, String(msg.a), msg as Record<string, unknown>, now);
+        break;
       case 'ping':
         this.send(p.ws, { t: 'pong', n: Number(msg.n) || 0 });
         break;
@@ -497,6 +523,9 @@ export class Casino extends DurableObject<Env> {
       lastMoveAt: now,
       posDirty: false,
       saveDirty: false,
+      moneyDirty: false,
+      held: acct.held ?? 0,
+      table: null,
       busy: null,
       lastChatAt: 0,
       msgWindowStart: now,
@@ -531,7 +560,7 @@ export class Casino extends DurableObject<Env> {
   }
 
   private info(p: Player): PlayerInfo {
-    return { id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y), d: p.d, mv: p.mv };
+    return { id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y), d: p.d, mv: p.mv, g: p.table?.game ?? null };
   }
 
   // -------------------------------------------------------------- actions
@@ -545,7 +574,7 @@ export class Casino extends DurableObject<Env> {
     // rubber-band, but teleporting across the map is refused.
     const maxDist = playerSpeed(p.skills) * (dt / 1000) * 1.75 + 14;
     const dist = Math.hypot(x - p.x, y - p.y);
-    if (dist > maxDist || blocked(x, y) || p.busy) {
+    if (dist > maxDist || blocked(x, y) || p.busy || p.table) {
       if (dist > 0.5) this.send(p.ws, { t: 'fix', x: p.x, y: p.y });
       p.lastMoveAt = now;
       return;
@@ -618,6 +647,71 @@ export class Casino extends DurableObject<Env> {
     this.sendMe(p, { gain });
   }
 
+
+  // ----------------------------------------------------------- game tables
+
+  private tables = new Map<string, Table>();
+
+  /** What tables are allowed to ask of the casino: move money, tell people things. */
+  private host: Host = {
+    send: (p, msg) => this.send((p as Player).ws, msg as ServerMsg),
+    take: (tp, amt) => {
+      const p = tp as Player;
+      if (!(amt > 0) || !Number.isInteger(amt) || p.money < amt) return false;
+      p.money -= amt;
+      p.held += amt;
+      p.moneyDirty = true;
+      this.sendMe(p);
+      return true;
+    },
+    settle: (key, staked, returned) => {
+      const p = [...this.players.values()].find((x) => x.key === key);
+      if (p) {
+        p.held = Math.max(0, p.held - staked);
+        p.money += returned;
+        p.moneyDirty = true;
+        this.sendMe(p);
+      } else {
+        // they disconnected mid-round: pay their account directly
+        this.sql.exec('UPDATE accounts SET money = money + ?, held = MAX(0, held - ?) WHERE username = ?', returned, staked, key);
+      }
+    },
+    barred: (p) => (p as Player).heat >= HEAT_MAX,
+    pop: (key, s, good) => {
+      const p = [...this.players.values()].find((x) => x.key === key);
+      if (p) this.pop(p, s, good);
+    },
+  };
+
+  private onTableJoin(p: Player, rawK: unknown, now: number) {
+    const st = stations[Number(rawK)];
+    if (!st || p.busy || p.check) return;
+    if (stationDistance(st, p.x, p.y - 4) > 26) return;
+    if (p.table) {
+      if (p.table.key === st.table) return p.table.push(now);
+      this.leaveTable(p);
+    }
+    let table = this.tables.get(st.table);
+    if (!table) {
+      table =
+        makeRoundTable(this.host, st.table, st.game) ??
+        (st.game === 'craps' ? new Craps(this.host, st.table) : st.game === 'plinko' ? new Plinko(this.host, st.table) : st.game === 'blackjack' ? new Blackjack(this.host, st.table) : new Poker(this.host, st.table));
+      this.tables.set(st.table, table);
+    }
+    p.table = table;
+    p.mv = false;
+    p.posDirty = true;
+    table.join(p as TP, now);
+    this.broadcast({ t: 'at', id: p.id, g: table.game });
+  }
+
+  private leaveTable(p: Player) {
+    const table = p.table;
+    if (!table) return;
+    p.table = null;
+    table.leave(p as TP, Date.now());
+    this.broadcast({ t: 'at', id: p.id, g: null });
+  }
 
   // ------------------------------------------------- skills, theft, slots
 
@@ -830,6 +924,21 @@ export class Casino extends DurableObject<Env> {
       if (now >= n.nextAt) this.npcDecide(n, now);
     }
 
+    for (const table of this.tables.values()) {
+      if (!table.active) continue;
+      try {
+        table.tick(now);
+      } catch (err) {
+        console.error('table error', table.key, err);
+      }
+    }
+
+    // money changes reach the database within two seconds
+    if (now - this.lastMoneySave >= 2000) {
+      this.lastMoneySave = now;
+      for (const p of this.players.values()) if (p.moneyDirty) this.savePlayer(p);
+    }
+
     // Position snapshot of everyone who moved since the last tick.
     const moved: [number, number, number, Dir, 0 | 1][] = [];
     for (const p of this.players.values()) {
@@ -868,9 +977,10 @@ export class Casino extends DurableObject<Env> {
 
   private savePlayer(p: Player) {
     p.saveDirty = false;
+    p.moneyDirty = false;
     this.sql.exec(
-      'UPDATE accounts SET money = ?, bottles = ?, x = ?, y = ?, skills = ?, heat = ?, heat_day = ? WHERE username = ?',
-      p.money, p.bottles, p.x, p.y, JSON.stringify(p.skills), p.heat, this.day, p.key,
+      'UPDATE accounts SET money = ?, bottles = ?, x = ?, y = ?, skills = ?, heat = ?, heat_day = ?, held = ? WHERE username = ?',
+      p.money, p.bottles, p.x, p.y, JSON.stringify(p.skills), p.heat, this.day, p.held, p.key,
     );
   }
 

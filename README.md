@@ -3,8 +3,8 @@
 A casual, online casino hangout for a small group of friends. Top-down pixel
 art, one big shared casino, everything saved on the server.
 
-**Version 0.3** adds the first full loop: earn money with skill, spend it on
-upgrades, risk it gambling.
+**Version 0.4** opens the table games: eight games you walk up to, play
+together, or watch and bet on.
 
 | Area | What's in |
 | --- | --- |
@@ -18,8 +18,16 @@ upgrades, risk it gambling.
 | Skill tree | Bought with money (star button). Wider pickpocket zone, smaller fines, more bottles, faster searches, walk speed |
 | Slots | Every slot machine is playable: $1 / $5 / $25 bets, pays back about 91.5% over time |
 | Gifting | Stand next to a friend and give them money |
+| Blackjack | 5 seats, $5 to $100, pays 3 to 2, dealer stands on 17, double and split. Watchers can bet behind a seated player |
+| Roulette | Single zero, up to $100 a bet, everyone bets on the same spin |
+| Craps | Pass, don't pass, field and any 7 |
+| Poker | Texas hold'em, $1/$2 blinds, sit down with $100. NPCs fill empty seats |
+| Prize wheel, Plinko | Quick solo-friendly games near the bar |
+| Horse races | On the sportsbook TVs: six horses, odds change every race |
+| Arm wrestling | Bet on NPC bouts, or challenge a friend to a tapping duel for $5, $25 or $100 |
+| Table rules | NPCs join in and bet small. A "Pace" button (quick or normal) shows when you are alone at a table. Bets in play are returned if the server restarts |
 
-Still to come: the other table games, the waiter job, the shop, the apartment.
+Still to come: the waiter job, hide and seek, the shop, the apartment.
 
 ## Controls
 

@@ -10,6 +10,8 @@ import { unlockAudio } from './audio';
 import { Net, authRequest, serverStatus } from './net';
 import { initUI } from './ui';
 import { initScreens } from './screens';
+import { initTables } from './tables';
+import './tables.css';
 import { session, startGame } from './game/scene';
 import { PIN_RE, USERNAME_RE } from '../shared/config';
 
@@ -178,6 +180,7 @@ async function boot() {
   initLogin();
   initUI(net, logout);
   initScreens(net);
+  initTables(net);
   initNet();
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio);
