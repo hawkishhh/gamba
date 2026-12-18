@@ -3,7 +3,7 @@
 // seats so there is always a game, and they play a loose, cautious style
 // rather than a perfect one.
 
-import { bestHand, newShoe } from '../../shared/cards';
+import { bestHand, handLabel, newShoe } from '../../shared/cards';
 import { POKER_BB, POKER_BUYIN, POKER_MIN_BUYIN, POKER_SB, POKER_SEATS } from '../../shared/games';
 import { BARRED_MSG, NPC_NAMES, Table, pick, type Host, type TP } from './base';
 
@@ -474,7 +474,7 @@ export class Poker extends Table {
             }
           : null,
       ),
-      my: me && me.inHand && me.cards.length ? { hand: this.board.length >= 3 ? bestHand([...me.cards, ...this.board]).name : '' } : null,
+      my: me && me.inHand && me.cards.length ? { hand: handLabel(me.cards, this.board) } : null,
       act: myTurn && me ? { owe: Math.min(this.currentBet - me.bet, me.stack), minTo: Math.min(this.currentBet + this.minRaise, me.bet + me.stack), maxTo: me.bet + me.stack, canRaise: me.bet + me.stack > this.currentBet } : null,
       winners: this.winners,
       wallet: p.money,

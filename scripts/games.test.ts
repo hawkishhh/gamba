@@ -2,7 +2,7 @@
 // table can get stuck. Runs thousands of rounds on a fake clock in seconds.
 //   npm run test:games
 
-import { bestHand, rank5 } from '../src/shared/cards';
+import { bestHand, handLabel, rank5 } from '../src/shared/cards';
 import { PLINKO_MULT, ROULETTE_OUTSIDE, WHEEL_SEGMENTS, WHEEL_SPOTS, rouletteReturn } from '../src/shared/games';
 import type { Host, TP, Table } from '../src/server/tables/base';
 import { ArmWrestling, PrizeWheel, Races, Roulette, makeField, raceTimes } from '../src/server/tables/round';
@@ -74,6 +74,7 @@ console.log('\nCards');
 const C = (s: string) => s.split(' ').map((x) => 'A23456789TJQK'.indexOf(x[0]) + 13 * 'shdc'.indexOf(x[1]));
 const order = ['Ah Kd 9s 5c 2h', 'Ah Ad 9s 5c 2h', 'Ah Ad 9s 9c 2h', 'Ah Ad As 5c 2h', 'Ah 2d 3s 4c 5h', '6h 2d 3s 4c 5h', 'Ah Kh 9h 5h 2h', 'Ah Ad As 5c 5h', 'Ah Ad As Ac 2h', '9h 8h 7h 6h 5h'].map((h) => rank5(C(h)));
 check('poker hands rank in the right order (wheel straight is the lowest straight)', order.every((v, i) => i === 0 || v > order[i - 1]), order.join(','));
+check('a pair lying on the board is not called your pair', /on the board/.test(handLabel(C('Ah 7c'), C('9d 9s 2c'))) && handLabel(C('Ah 9c'), C('9d 9s 2c')) === 'Three of a kind' && handLabel(C('Ah Ac'), C('9d 9s 2c')) === 'Two pair' && handLabel(C('Ah 7c'), C('Ad 9s 2c')) === 'Pair' && handLabel(C('Ah 7c'), C('Kd 9s 2c 4h 5h')) === 'High card' && /Two pair on the board/.test(handLabel(C('Ah 7c'), C('9d 9s 2c 2h Kd'))));
 check('best five of seven is found', bestHand(C('Ah Kh 2c 3d Qh Jh Th')).name === 'Straight flush' && bestHand(C('2c 2d 2h 9s 9d Kc Ks')).name === 'Full house');
 check('kickers break ties', rank5(C('Ah Ad Ks 5c 2h')) > rank5(C('Ac As Qs 5d 2c')) && rank5(C('Ah Ad Ks 5c 2h')) === rank5(C('Ac As Kd 5d 2c')));
 const pots = buildPots([{ id: 0, total: 20, folded: false }, { id: 1, total: 50, folded: false }, { id: 2, total: 50, folded: false }, { id: 3, total: 10, folded: true }]);

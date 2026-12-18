@@ -88,3 +88,24 @@ export function bestHand(cards: number[]): { score: number; name: string } {
   else for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) tryWithout(a, b);
   return { score: best, name: HAND_NAMES[Math.floor(best / 15 ** 5)] };
 }
+
+/**
+ * What to tell a player about their own hand. A pair (or more) that lies
+ * entirely in the shared cards belongs to everyone, so it is labelled as such
+ * instead of being announced as the player's own.
+ */
+export function handLabel(hole: number[], board: number[]): string {
+  if (board.length < 3) return '';
+  const cat = (score: number) => Math.floor(score / 15 ** 5);
+  const mine = cat(bestHand([...hole, ...board]).score);
+  let shared: number;
+  if (board.length === 5) shared = cat(rank5(board));
+  else {
+    const counts = new Map<number, number>();
+    for (const c of board) counts.set(pv(c), (counts.get(pv(c)) ?? 0) + 1);
+    const g = [...counts.values()].sort((a, b) => b - a);
+    shared = g[0] === 4 ? 7 : g[0] === 3 ? 3 : g[0] === 2 && g[1] === 2 ? 2 : g[0] === 2 ? 1 : 0;
+  }
+  if (mine > 0 && mine === shared) return `${HAND_NAMES[mine]} on the board (everyone has it)`;
+  return HAND_NAMES[mine];
+}
