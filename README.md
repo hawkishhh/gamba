@@ -13,7 +13,7 @@ upgrades, risk it gambling.
 | Movement | Keyboard on PC, on-screen joystick on phones (landscape), collision, camera follow |
 | World | Districts around a central table pit, 34 wandering NPCs, 20-minute days |
 | Bottles | Search trash cans, sell to Gus outside for $2 each. No risk, low pay |
-| Pickpocketing | Walk up to any wandering NPC and stop the needle on the gold zone. Miss and you're fined and gain heat |
+| Pickpocketing | Walk up to a wandering NPC and stop the needle on the gold zone. Marks carry thin ($), average ($$) or fat ($$$) wallets: the more money, the smaller the zone and the faster the needle. Miss and you are fined and gain heat |
 | Heat | Caught 3 times in a day: barred from gambling until the day resets. Jobs stay open |
 | Skill tree | Bought with money (star button). Wider pickpocket zone, smaller fines, more bottles, faster searches, walk speed |
 | Slots | Every slot machine is playable: $1 / $5 / $25 bets, pays back about 91.5% over time |

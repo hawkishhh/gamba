@@ -1,6 +1,8 @@
 import '@fontsource/pixelify-sans/latin-400.css';
 import '@fontsource/pixelify-sans/latin-700.css';
 import './style.css';
+// Pixelify's digits are hard to tell apart (5 looks like S), so numbers use VT323 instead.
+import digitsFontUrl from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
 
 import { bus } from './bus';
 import { initKeyboard } from './input';
@@ -182,8 +184,11 @@ async function boot() {
 
   // Canvas text needs the font loaded before the first draw.
   try {
+    // A font that only covers 0-9, placed first in every font list, scaled up to match the letters.
+    const digits = new FontFace('Gamba Digits', `url(${digitsFontUrl})`, { unicodeRange: 'U+30-39', sizeAdjust: '128%' } as FontFaceDescriptors);
+    document.fonts.add(digits);
     await Promise.race([
-      Promise.all([document.fonts.load('16px "Pixelify Sans"'), document.fonts.load('bold 16px "Pixelify Sans"')]),
+      Promise.all([digits.load(), document.fonts.load('16px "Pixelify Sans"'), document.fonts.load('bold 16px "Pixelify Sans"')]),
       new Promise((r) => setTimeout(r, 2500)),
     ]);
   } catch {

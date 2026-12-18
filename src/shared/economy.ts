@@ -27,7 +27,7 @@ export const SKILLS: SkillDef[] = [
     branch: 'Thief',
     blurb: 'A wider sweet spot on the pickpocket wheel.',
     costs: [40, 100, 220, 450, 900],
-    effect: (l) => `${Math.round(pickWindow({ fingers: l }) * 100)}% of the wheel`,
+    effect: (l) => `${Math.round(pickWindow({ fingers: l }) * 100)}% of the wheel (thin wallets)`,
   },
   {
     key: 'talker',
@@ -86,14 +86,38 @@ export function buyBlocker(s: Skills, money: number, key: SkillKey): string | nu
 
 // ----------------------------------------------------------- pickpocket
 
-/** Fraction of the wheel that counts as a hit. A tiny sliver with no training. */
+/** Fraction of the wheel that counts as a hit on the easiest mark. A tiny sliver with no training. */
 export const pickWindow = (s: Skills) => 0.06 + 0.04 * lvl(s, 'fingers');
-/** One trip of the needle around the wheel, in ms. */
-export const PICK_PERIOD_MS = 1150;
-/** You get this many trips before you lose your nerve. */
+/** You get this many trips of the needle before you lose your nerve. */
 export const PICK_TURNS = 3;
-export const PICK_LOOT_MIN = 8;
-export const PICK_LOOT_MAX = 26;
+
+/**
+ * Every wandering NPC carries a thin, average or fat wallet. The more there is
+ * to steal, the smaller the sweet spot and the faster the needle.
+ */
+export interface MarkTier {
+  name: string;
+  /** shown on the action prompt */
+  tag: string;
+  lootMin: number;
+  lootMax: number;
+  /** multiplies the sweet spot's size */
+  windowScale: number;
+  /** one trip of the needle around the wheel, in ms */
+  periodMs: number;
+}
+export const MARK_TIERS: MarkTier[] = [
+  { name: 'Thin wallet', tag: '$', lootMin: 3, lootMax: 6, windowScale: 1, periodMs: 1050 },
+  { name: 'Average wallet', tag: '$$', lootMin: 9, lootMax: 15, windowScale: 0.7, periodMs: 930 },
+  { name: 'Fat wallet', tag: '$$$', lootMin: 22, lootMax: 34, windowScale: 0.45, periodMs: 820 },
+];
+/** Which wallet an NPC carries today (about half thin, a third average, the rest fat). Reshuffled every day. */
+export function markTier(npcIndex: number, day: number): number {
+  let h = Math.imul(npcIndex + 1, 2654435761) ^ Math.imul(day + 7, 40503);
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  const r = ((h ^ (h >>> 13)) >>> 0) % 100;
+  return r < 50 ? 0 : r < 85 ? 1 : 2;
+}
 /** After any attempt the mark keeps a hand on their wallet for a while. */
 export const PICK_WARY_MS = 90_000;
 /** Fine for getting caught: $15 plus 5% of what you're carrying, never more than $100 (or than you have). */

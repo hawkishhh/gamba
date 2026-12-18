@@ -23,9 +23,7 @@ import {
 import { MAP_H, MAP_W, NPC_TILES, SPAWN, T, blocked, lineClear, objCenter, rng, slotMachines, staticNpcs, tileAt, trashCans } from '../shared/map';
 import {
   HEAT_MAX,
-  PICK_LOOT_MAX,
-  PICK_LOOT_MIN,
-  PICK_PERIOD_MS,
+  MARK_TIERS,
   PICK_TURNS,
   PICK_WARY_MS,
   SKILLS,
@@ -34,6 +32,7 @@ import {
   buyBlocker,
   lvl,
   pickFine,
+  markTier,
   pickWindow,
   playerSpeed,
   rummageMs,
@@ -59,7 +58,7 @@ interface Player {
   skills: Skills;
   heat: number;
   /** a pickpocket wheel currently spinning for this player */
-  check: { npc: number; startedAt: number; win: number; target: number } | null;
+  check: { npc: number; startedAt: number; win: number; target: number; tier: number } | null;
   lastPickAt: number;
   lastSlotAt: number;
   lastMoveAt: number;
@@ -677,13 +676,16 @@ export class Casino extends DurableObject<Env> {
     n.x = n.tx = Math.round(pos.x);
     n.y = n.ty = Math.round(pos.y);
     n.startAt = n.arriveAt = now;
-    n.nextAt = now + PICK_PERIOD_MS * PICK_TURNS + 2500;
+    const tierIndex = markTier(n.i, this.day);
+    const tier = MARK_TIERS[tierIndex];
+    n.nextAt = now + tier.periodMs * PICK_TURNS + 2500;
     this.broadcast({ t: 'npc', i: n.i, x: n.x, y: n.y, tx: n.tx, ty: n.ty });
 
-    const win = pickWindow(p.skills);
+    // Richer marks are harder: a smaller sweet spot and a faster needle.
+    const win = pickWindow(p.skills) * tier.windowScale;
     const target = 0.3 + Math.random() * 0.6;
-    p.check = { npc: n.i, startedAt: now, win, target };
-    this.send(p.ws, { t: 'check', win, target, period: PICK_PERIOD_MS, turns: PICK_TURNS });
+    p.check = { npc: n.i, startedAt: now, win, target, tier: tierIndex };
+    this.send(p.ws, { t: 'check', win, target, period: tier.periodMs, turns: PICK_TURNS, tier: tierIndex });
   }
 
   private onStop(p: Player, rawMs: unknown, now: number) {
@@ -694,14 +696,15 @@ export class Casino extends DurableObject<Env> {
     const serverMs = now - c.startedAt;
     // The player's own stopwatch decides where the needle was (so a slow
     // connection doesn't rob them), but it has to agree with ours.
-    const plausible = Number.isFinite(ms) && ms >= 120 && ms <= serverMs + 150 && serverMs - ms <= 2000 && ms <= PICK_PERIOD_MS * PICK_TURNS;
+    const tier = MARK_TIERS[c.tier];
+    const plausible = Number.isFinite(ms) && ms >= 120 && ms <= serverMs + 150 && serverMs - ms <= 2000 && ms <= tier.periodMs * PICK_TURNS;
     if (!plausible) {
       this.send(p.ws, { t: 'pickres', result: 'nerve', amount: 0, fine: 0 });
       return;
     }
-    const needle = (ms / PICK_PERIOD_MS) % 1;
+    const needle = (ms / tier.periodMs) % 1;
     if (wheelDistance(needle, c.target) <= c.win / 2 + 0.004) {
-      const amount = PICK_LOOT_MIN + Math.floor(Math.random() * (PICK_LOOT_MAX - PICK_LOOT_MIN + 1));
+      const amount = tier.lootMin + Math.floor(Math.random() * (tier.lootMax - tier.lootMin + 1));
       p.money += amount;
       this.savePlayer(p);
       this.send(p.ws, { t: 'pickres', result: 'hit', amount, fine: 0 });
@@ -817,7 +820,7 @@ export class Casino extends DurableObject<Env> {
     for (const p of this.players.values()) {
       if (p.busy && now >= p.busy.until) this.finishRummage(p);
       // a pickpocket wheel nobody stopped: the player lost their nerve
-      if (p.check && now > p.check.startedAt + PICK_PERIOD_MS * PICK_TURNS + 1500) {
+      if (p.check && now > p.check.startedAt + MARK_TIERS[p.check.tier].periodMs * PICK_TURNS + 1500) {
         p.check = null;
         this.send(p.ws, { t: 'pickres', result: 'nerve', amount: 0, fine: 0 });
       }

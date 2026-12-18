@@ -24,7 +24,7 @@ html, body {
   overflow: hidden;
   background: var(--night);
   color: var(--cream);
-  font-family: 'Pixelify Sans', ui-monospace, monospace;
+  font-family: 'Gamba Digits', 'Pixelify Sans', ui-monospace, monospace;
   font-size: 16px;
   -webkit-user-select: none;
   user-select: none;

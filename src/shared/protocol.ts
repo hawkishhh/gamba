@@ -70,7 +70,7 @@ export type ServerMsg =
   | { t: 'chat'; id: number; name: string; s: string }
   | { t: 'me'; money: number; bottles: number; skills: Skills; heat: number; gain?: number; found?: number }
   /** the pickpocket wheel: hit zone centred on `target` (0..1) and `win` wide */
-  | { t: 'check'; win: number; target: number; period: number; turns: number }
+  | { t: 'check'; win: number; target: number; period: number; turns: number; tier: number }
   | { t: 'pickres'; result: 'hit' | 'caught' | 'nerve'; amount: number; fine: number }
   | { t: 'slotres'; reels: number[]; mult: number; win: number; bet: number }
   /** text that floats up over a player's head, shown to everyone */

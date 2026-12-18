@@ -88,6 +88,7 @@ let dayStartedAt = 0; // performance.now() value at which the current day began
 
 function syncClock(d: number, elapsed: number) {
   day = d;
+  shared.day = d;
   dayStartedAt = performance.now() - elapsed;
   drawClock();
 }

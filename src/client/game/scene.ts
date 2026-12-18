@@ -6,7 +6,7 @@ import { moveVector } from '../input';
 import { sfx } from '../audio';
 import type { Net } from '../net';
 import { INTERACT_RANGE, MOVE_SEND_MS, NPC_SPEED, TILE } from '../../shared/config';
-import { playerSpeed } from '../../shared/economy';
+import { MARK_TIERS, markTier, playerSpeed } from '../../shared/economy';
 import { MAP_H, MAP_W, blocked, lights, objCenter, signs, slotMachines, staticNpcs, trashCans } from '../../shared/map';
 import type { Dir, NpcInfo, PlayerInfo, ServerMsg } from '../../shared/protocol';
 import {
@@ -33,7 +33,7 @@ type WelcomeMsg = Extract<ServerMsg, { t: 'welcome' }>;
 /** Filled in by main.ts before the game boots. */
 export const session: { net: Net | null; welcome: WelcomeMsg | null } = { net: null, welcome: null };
 
-const FONT = '"Pixelify Sans", monospace';
+const FONT = '"Gamba Digits", "Pixelify Sans", monospace';
 const INK = '#241a2b';
 const WALK_SEQ = [1, 0, 2, 0];
 const DEPTH_UI = 100000;
@@ -625,7 +625,8 @@ export class CasinoScene extends Phaser.Scene {
     const key = (x: Target | null) => (x ? x.kind + (x.kind === 'npc' ? x.key : x.id) : '');
     const changed = key(t) !== key(this.target);
     this.target = t; // refreshed every frame, because people move
-    if (changed) bus.emit('target', t ? TARGET_LABEL[t.kind] : null);
+    // a mark's prompt shows how fat their wallet is: $, $$ or $$$
+    if (changed) bus.emit('target', t ? (t.kind === 'mark' ? `Pickpocket ${MARK_TIERS[markTier(t.id, shared.day)].tag}` : TARGET_LABEL[t.kind]) : null);
     if (t && !busy) {
       this.marker.setVisible(true).setPosition(Math.round(t.x), Math.round(t.y) - (t.kind === 'trash' ? 22 : 34) + Math.round(Math.sin(time / 160) * 2));
     } else this.marker.setVisible(false);

@@ -5,7 +5,7 @@ import { bus, shared } from './bus';
 import { sfx } from './audio';
 import type { Net } from './net';
 import { drawSlotSymbol } from './game/art';
-import { HEAT_MAX, SKILLS, SLOT_BETS, SLOT_SYMBOLS, SLOT_TRIPLE, buyBlocker, lvl, type SkillDef } from '../shared/economy';
+import { HEAT_MAX, MARK_TIERS, SKILLS, SLOT_BETS, SLOT_SYMBOLS, SLOT_TRIPLE, buyBlocker, lvl, type SkillDef } from '../shared/economy';
 import type { ServerMsg } from '../shared/protocol';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -149,6 +149,8 @@ function openWheel(m: Extract<ServerMsg, { t: 'check' }>, net: Net) {
   const msg = $('wheel-msg');
   msg.className = 'wheel-msg';
   msg.textContent = matchMedia('(pointer: coarse)').matches ? 'Tap when the needle is on gold' : 'Press E when the needle is on gold';
+  const tier = MARK_TIERS[m.tier] ?? MARK_TIERS[0];
+  document.querySelector('#wheel .wheel-title')!.textContent = `${tier.name} · $${tier.lootMin}-${tier.lootMax}`;
   $('wheel').classList.remove('shake');
   show('wheel');
   wheelLoop(net);

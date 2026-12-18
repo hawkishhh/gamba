@@ -11,7 +11,7 @@
 // minute between runs.
 
 import { MAP_H, MAP_W, blocked, objects, slotMachines, staticNpcs, trashCans } from '../src/shared/map';
-import { HEAT_MAX, PICK_PERIOD_MS, slotMultiplier, slotReturn } from '../src/shared/economy';
+import { HEAT_MAX, MARK_TIERS, slotMultiplier, slotReturn } from '../src/shared/economy';
 
 const BASE = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, '');
 const WS = BASE.replace(/^http/, 'ws') + '/ws';
@@ -281,15 +281,21 @@ check("can't buy a skill you can't afford", /Costs \$40/.test((await a.wait((m) 
 let money = sold.money;
 const bothered = new Set<number>();
 let hits = 0;
-while (money < 24 && hits < 5) {
+let fatTested = false;
+while (money < 24 && hits < 12) {
   const wheel = await a.startPick(bothered);
   if (!wheel) break;
-  const ms = Math.round(wheel.target * PICK_PERIOD_MS);
+  const ms = Math.round(wheel.target * wheel.period);
   await sleep(ms + 30);
   a.send({ t: 'stop', ms });
   const res = await a.wait((m) => m.t === 'pickres');
   const me = await a.me();
-  if (hits === 0) check('stopping the needle on the sweet spot pays out', res?.result === 'hit' && res.amount >= 8 && me?.money === money + res.amount, JSON.stringify(res));
+  const tier = MARK_TIERS[wheel.tier];
+  if (hits === 0) check('stopping the needle on the sweet spot pays what that wallet holds', res?.result === 'hit' && res.amount >= tier.lootMin && res.amount <= tier.lootMax && me?.money === money + res.amount, JSON.stringify({ res, tier: wheel.tier }));
+  if (!fatTested && wheel.tier > 0) {
+    fatTested = true;
+    check('richer marks have a smaller sweet spot and a faster needle', wheel.win < 0.06 && wheel.period < MARK_TIERS[0].periodMs, JSON.stringify(wheel));
+  }
   if (res?.result === 'hit') hits++;
   money = me?.money ?? money;
 }
@@ -343,7 +349,7 @@ let heat = 0;
 for (let n = 0; n < HEAT_MAX; n++) {
   const wheel = await a.startPick(bothered);
   if (!wheel) break;
-  const ms = Math.round(((wheel.target + 0.5) % 1) * PICK_PERIOD_MS) + PICK_PERIOD_MS; // the far side of the wheel
+  const ms = Math.round(((wheel.target + 0.5) % 1) * wheel.period) + wheel.period; // the far side of the wheel
   await sleep(ms + 30);
   a.msgs = a.msgs.filter((m) => m.t !== 'me');
   a.send({ t: 'stop', ms });

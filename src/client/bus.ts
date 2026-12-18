@@ -22,6 +22,7 @@ export const shared = {
   bottles: 0,
   skills: {} as Skills,
   heat: 0,
+  day: 1,
   name: '',
   /** a full game screen that is open (slots, the pickpocket wheel, the skill tree) */
   screen: null as string | null,
