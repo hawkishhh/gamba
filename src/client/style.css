@@ -376,6 +376,39 @@ body.touch #hud.chatting #chatlog { bottom: calc(6px + var(--sa-b)); }
 #wheel.shake .wheel-box { animation: shake 0.35s; }
 @keyframes shake { 20% { transform: translateX(-8px) rotate(-2deg); } 50% { transform: translateX(7px) rotate(2deg); } 80% { transform: translateX(-4px); } }
 
+/* waiter job */
+.mix-box { display: flex; gap: 14px; align-items: stretch; animation: dlg2 0.2s ease-out both; max-width: 100%; }
+.mix-ticket { width: 190px; flex: none; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 6px; box-shadow: 0 5px 0 var(--ink); padding: 10px; display: flex; flex-direction: column; gap: 6px; transform: rotate(-1.5deg); }
+.mix-head { font-size: 13px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.6; }
+#mix-name { font-size: 22px; font-weight: 700; line-height: 1.05; }
+#mix-recipe { display: grid; gap: 4px; min-height: 84px; align-content: start; }
+.mix-ing { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 700; }
+.mix-ing i, #mix-shelf button i, #jobchip i { width: 14px; height: 14px; flex: none; border: 2px solid var(--ink); border-radius: 3px; display: inline-block; }
+#mix-recipe.hid { grid-auto-flow: column; justify-content: start; gap: 6px; }
+.mix-q { width: 30px; height: 36px; display: grid; place-items: center; background: var(--panel-2); color: var(--gold); border: 2px solid var(--ink); border-radius: 4px; font-weight: 700; font-size: 20px; }
+#mix-for { font-size: 14px; opacity: 0.75; margin-top: auto; }
+#mix-quit { align-self: flex-start; font-size: 14px; color: var(--cream); padding: 4px 12px; }
+.mix-mid { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+#mix-shelf { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#mix-shelf button { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 76px; padding: 10px 6px; font-size: 16px; font-weight: 700; color: var(--cream); background: var(--panel); border: 3px solid var(--ink); border-radius: 8px; box-shadow: 0 4px 0 var(--ink); }
+#mix-shelf button i { width: 26px; height: 26px; border-radius: 5px; }
+#mix-shelf button.on { background: var(--gold); color: var(--ink); transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+#mix-shelf button:disabled { opacity: 0.6; }
+#mix-msg { min-height: 26px; text-align: center; font-size: 18px; font-weight: 700; color: var(--gold); text-shadow: 0 2px 0 var(--ink); }
+#mix-glass { width: 90px; height: 190px; flex: none; align-self: center; }
+#jobchip { position: absolute; top: calc(46px + var(--sa-t, 0px)); left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: var(--panel); border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 3px 0 var(--ink); font-size: 15px; white-space: nowrap; pointer-events: none; }
+#jobchip[hidden] { display: none; }
+#jobchip b { color: #b9aec9; }
+#jobchip b.fast { color: var(--gold); }
+@media (max-height: 430px) {
+  .mix-box { gap: 10px; }
+  .mix-ticket { width: 160px; padding: 8px; }
+  #mix-name { font-size: 19px; }
+  #mix-shelf button { min-width: 68px; padding: 7px 4px; font-size: 15px; }
+  #mix-glass { width: 76px; height: 160px; }
+  #jobchip { font-size: 13px; top: calc(40px + var(--sa-t, 0px)); }
+}
+
 /* slots */
 .slot-cab {
   background: linear-gradient(#c0392b, #8e2a20); border: 4px solid var(--ink); border-radius: 14px;

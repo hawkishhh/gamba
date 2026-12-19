@@ -8,6 +8,7 @@ import type { Net } from '../net';
 import { INTERACT_RANGE, MOVE_SEND_MS, NPC_SPEED, TILE } from '../../shared/config';
 import { MARK_TIERS, markTier, playerSpeed } from '../../shared/economy';
 import { MAP_H, MAP_W, blocked, lights, objCenter, signs, slotMachines, staticNpcs, stationDistance, stations, trashCans } from '../../shared/map';
+import { DRINKS, barDistance, barRect } from '../../shared/waiter';
 import { GAME_NAMES, type GameKind } from '../../shared/games';
 import type { Dir, NpcInfo, PlayerInfo, ServerMsg } from '../../shared/protocol';
 import {
@@ -45,9 +46,11 @@ type Target =
   | { kind: 'slot'; id: number; x: number; y: number }
   | { kind: 'station'; id: number; x: number; y: number }
   | { kind: 'player'; id: number; name: string; x: number; y: number }
-  | { kind: 'mark'; id: number; x: number; y: number };
+  | { kind: 'mark'; id: number; x: number; y: number }
+  | { kind: 'bar'; id: number; x: number; y: number }
+  | { kind: 'serve'; id: number; x: number; y: number };
 
-const TARGET_LABEL: Record<Target['kind'], string> = { trash: 'Search', npc: 'Talk', slot: 'Play', station: 'Play', player: 'Give $', mark: 'Pickpocket' };
+const TARGET_LABEL: Record<Target['kind'], string> = { trash: 'Search', npc: 'Talk', slot: 'Play', station: 'Play', player: 'Give $', mark: 'Pickpocket', bar: 'Take order', serve: 'Serve drink' };
 const slotCentres = slotMachines.map(objCenter);
 
 /** A character on screen: sprite, shadow, name tag, speech bubble. */
@@ -161,6 +164,9 @@ export class CasinoScene extends Phaser.Scene {
   private zoom = 3;
 
   private marker!: Phaser.GameObjects.Image;
+  private jobMark!: Phaser.GameObjects.Image;
+  private jobArrow!: Phaser.GameObjects.Triangle;
+  private jobGlass!: Phaser.GameObjects.Rectangle;
   private target: Target | null = null;
 
   private lastSend = 0;
@@ -296,6 +302,9 @@ export class CasinoScene extends Phaser.Scene {
     this.lastSent = { x: w.x, y: w.y, d: 0, mv: false };
 
     this.marker = this.add.image(0, 0, 'marker').setDepth(DEPTH_UI + 2).setVisible(false);
+    this.jobMark = this.add.image(0, 0, 'marker').setDepth(DEPTH_UI + 2).setTint(0xff7ab8).setScale(1.5).setVisible(false);
+    this.jobArrow = this.add.triangle(0, 0, 0, 7, 4, 0, 8, 7, 0xff7ab8).setStrokeStyle(1, 0x241a2b).setDepth(DEPTH_UI + 2).setVisible(false);
+    this.jobGlass = this.add.rectangle(0, 0, 4, 5, 0xffffff).setStrokeStyle(1, 0x241a2b).setDepth(DEPTH_UI + 1).setVisible(false);
     this.busyBar = [
       this.add.rectangle(0, 0, 18, 4, 0x241a2b).setDepth(DEPTH_UI + 3).setVisible(false),
       this.add.rectangle(0, 0, 16, 2, 0xf2c94c).setOrigin(0, 0.5).setDepth(DEPTH_UI + 4).setVisible(false),
@@ -523,6 +532,8 @@ export class CasinoScene extends Phaser.Scene {
     else if (t.kind === 'station') bus.emit('open-table', t.id);
     else if (t.kind === 'player') bus.emit('give', { id: t.id, name: t.name });
     else if (t.kind === 'mark') this.net.send({ t: 'pick', i: t.id });
+    else if (t.kind === 'bar') this.net.send({ t: 'job', a: 'order' });
+    else if (t.kind === 'serve') this.net.send({ t: 'job', a: 'serve' });
   }
 
   private findTarget(): Target | null {
@@ -530,6 +541,19 @@ export class CasinoScene extends Phaser.Scene {
     const py = this.me.y - 4;
     let best: Target | null = null;
     let bestD = INTERACT_RANGE - 3;
+    // Carrying a drink to this table? Serving comes before anything else here.
+    const job = shared.job;
+    if (job) {
+      const st = stations[job.dest];
+      if (stationDistance(st, px, py) < 24) return { kind: 'serve', id: st.id, x: (st.x0 + st.x1) / 2, y: st.y0 + 6 };
+    }
+    {
+      const d = barDistance(px, py) + 14;
+      if (d < bestD + 2) {
+        bestD = d - 2;
+        best = { kind: 'bar', id: 0, x: Phaser.Math.Clamp(px, barRect.x0 + 8, barRect.x1 - 8), y: barRect.y0 + 10 };
+      }
+    }
     trashCans.forEach((o, i) => {
       const c = objCenter(o);
       const d = Math.hypot(px - c.x, py - c.y);
@@ -658,6 +682,23 @@ export class CasinoScene extends Phaser.Scene {
     if (t && !busy) {
       this.marker.setVisible(true).setPosition(Math.round(t.x), Math.round(t.y) - (t.kind === 'trash' ? 22 : 34) + Math.round(Math.sin(time / 160) * 2));
     } else this.marker.setVisible(false);
+
+    // --- waiter job: a marker over the guest's table, an arrow to it, the glass in your hand ---
+    const job = shared.job;
+    if (job) {
+      const st = stations[job.dest];
+      const gx = (st.x0 + st.x1) / 2;
+      const gy = (st.y0 + st.y1) / 2;
+      this.jobMark.setVisible(true).setPosition(Math.round(gx), Math.round(st.y0) - 14 + Math.round(Math.sin(time / 140) * 3));
+      const ang = Math.atan2(gy - me.y, gx - me.x);
+      const far = Math.hypot(gx - me.x, gy - me.y) > 70;
+      this.jobArrow.setVisible(far).setPosition(Math.round(me.x + Math.cos(ang) * 24), Math.round(me.y - 8 + Math.sin(ang) * 24)).setRotation(ang + Math.PI / 2);
+      this.jobGlass.setVisible(true).setPosition(Math.round(me.x) + 7, Math.round(me.y) - 11).setFillStyle(Phaser.Display.Color.HexStringToColor(DRINKS[job.drink].color).color);
+    } else if (this.jobMark.visible) {
+      this.jobMark.setVisible(false);
+      this.jobArrow.setVisible(false);
+      this.jobGlass.setVisible(false);
+    }
 
     // --- "searching..." progress bar ---
     const [bg, fill] = this.busyBar;

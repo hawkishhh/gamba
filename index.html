@@ -59,6 +59,7 @@
           <button class="pill" id="btn-menu" aria-label="Menu">&#9776;</button>
         </div>
       </div>
+      <div id="jobchip" hidden></div>
       <div id="toasts"></div>
       <div id="banner" hidden></div>
 
@@ -90,6 +91,24 @@
           <div class="wheel-title">Pickpocket</div>
           <canvas id="wheel-canvas" width="240" height="240"></canvas>
           <div class="wheel-msg" id="wheel-msg"></div>
+        </div>
+      </div>
+
+      <!-- waiter job: mixing a drink -->
+      <div id="mix" class="screenlet" hidden>
+        <div class="mix-box">
+          <div class="mix-ticket">
+            <div class="mix-head">Order up!</div>
+            <div id="mix-name"></div>
+            <div id="mix-recipe"></div>
+            <div id="mix-for"></div>
+            <button type="button" id="mix-quit" class="pill">Give up</button>
+          </div>
+          <div class="mix-mid">
+            <div id="mix-shelf"></div>
+            <div id="mix-msg"></div>
+          </div>
+          <canvas id="mix-glass" width="90" height="190"></canvas>
         </div>
       </div>
 

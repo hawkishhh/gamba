@@ -28,6 +28,8 @@ export const shared = {
   screen: null as string | null,
   /** what the action button does at the table that's open (null = nothing) */
   tableAction: null as string | null,
+  /** a drink you are carrying for the waiter job (times are performance.now() values) */
+  job: null as { drink: number; dest: number; q: number; parAt: number; expireAt: number } | null,
   /** while true, the money counter waits (so a spinning slot machine isn't spoiled) */
   holdStats: false,
   /** true while a dialog or the chat box has the player's attention */

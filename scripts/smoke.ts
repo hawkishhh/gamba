@@ -11,6 +11,7 @@
 // minute between runs.
 
 import { MAP_H, MAP_W, blocked, objects, slotMachines, staticNpcs, stationDistance, stations, trashCans } from '../src/shared/map';
+import { DRINKS, POUR_PERIOD_MS, tipFor } from '../src/shared/waiter';
 import { HEAT_MAX, MARK_TIERS, slotMultiplier, slotReturn } from '../src/shared/economy';
 
 const BASE = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, '');
@@ -413,6 +414,46 @@ console.log('\nTables');
   b.send({ t: 'tleave' });
   check('others are told you got up', !!(await a.wait((m) => m.t === 'at' && !m.g)));
   void px;
+}
+
+console.log('\nWaiter job');
+{
+  b.msgs = [];
+  b.send({ t: 'job', a: 'order' });
+  await sleep(300);
+  check('cannot take an order away from the bar', !b.msgs.some((m) => m.t === 'order'));
+  await b.goTile(...besideTile(45, 10));
+  b.msgs = [];
+  b.send({ t: 'job', a: 'order' });
+  const order = await b.wait((m) => m.t === 'order');
+  check('the bar hands out an order for a table', !!order && !!DRINKS[order.drink] && !!stations[order.dest], JSON.stringify(order));
+  await sleep(1100);
+  b.send({ t: 'job', a: 'mix', ing: DRINKS[order.drink].ing, ms: Math.round(POUR_PERIOD_MS * 0.78) });
+  const carry = await b.wait((m) => m.t === 'carry');
+  check('right ingredients and a pour on the line make a perfect drink', carry?.q > 0.99, JSON.stringify(carry));
+  b.send({ t: 'job', a: 'serve' });
+  await sleep(300);
+  check('cannot serve from the bar', !b.msgs.some((m) => m.t === 'jobdone'));
+  const st = stations[order.dest];
+  let best: [number, number] = [0, 0];
+  let bd = 1e9;
+  for (let ty = Math.floor(st.y0 / 16) - 1; ty <= Math.floor(st.y1 / 16) + 1; ty++)
+    for (let tx = Math.floor(st.x0 / 16) - 1; tx <= Math.floor(st.x1 / 16) + 1; tx++) {
+      if (!canStand(tx, ty)) continue;
+      const d = stationDistance(st, tx * 16 + 8, ty * 16 + 7);
+      if (d < bd) { bd = d; best = [tx, ty]; }
+    }
+  await b.goTile(...best);
+  const before = b.msgs.filter((m) => m.t === 'me').pop()?.money;
+  b.msgs = [];
+  b.send({ t: 'job', a: 'serve' });
+  const done = await b.wait((m) => m.t === 'jobdone');
+  const after = (await b.me())?.money;
+  check('serving at the table pays the tip', done?.why === 'served' && done.tip === tipFor(1, done.fast) && (before === undefined || after === before + done.tip), JSON.stringify({ done, before, after }));
+  b.msgs = [];
+  b.send({ t: 'job', a: 'serve' });
+  await sleep(300);
+  check('one drink, one tip', !b.msgs.some((m) => m.t === 'jobdone' || m.t === 'me'));
 }
 
 console.log('\nPersistence');

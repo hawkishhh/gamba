@@ -3,8 +3,7 @@
 A casual, online casino hangout for a small group of friends. Top-down pixel
 art, one big shared casino, everything saved on the server.
 
-**Version 0.4** opens the table games: eight games you walk up to, play
-together, or watch and bet on.
+**Version 0.5** adds the waiter job and shortens days to 14 minutes.
 
 | Area | What's in |
 | --- | --- |
@@ -17,6 +16,7 @@ together, or watch and bet on.
 | Heat | Caught 3 times in a day: barred from gambling until the day resets. Jobs stay open |
 | Skill tree | Bought with money (star button). Wider pickpocket zone, smaller fines, more bottles, faster searches, walk speed |
 | Slots | Every slot machine is playable: $1 / $5 / $25 bets, pays back about 91.5% over time |
+| Waiter job | Take an order at the bar, memorise the three ingredients before the ticket flips, stop the pour on the gold line, then carry the drink to the table shown by the pink arrow. Tips run $3 to $14: better drinks and faster delivery pay more. A drink goes warm after 75 seconds. No risk, no heat |
 | Gifting | Stand next to a friend and give them money |
 | Blackjack | 5 seats, $5 to $100, pays 3 to 2, dealer stands on 17, double and split. Watchers can bet behind a seated player |
 | Roulette | Single zero, up to $100 a bet, everyone bets on the same spin |
@@ -27,7 +27,7 @@ together, or watch and bet on.
 | Arm wrestling | Bet on NPC bouts, or challenge a friend to a tapping duel for $5, $25 or $100 |
 | Table rules | NPCs join in and bet small. A "Pace" button (quick or normal) shows when you are alone at a table. Bets in play are returned if the server restarts |
 
-Still to come: the waiter job, hide and seek, the shop, the apartment.
+Still to come: the shop (outfits and pets), a bigger skill tree, the apartment.
 
 ## Controls
 

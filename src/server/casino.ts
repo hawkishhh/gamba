@@ -21,6 +21,7 @@ import {
   USERNAME_RE,
 } from '../shared/config';
 import { MAP_H, MAP_W, NPC_TILES, SPAWN, T, blocked, lineClear, objCenter, rng, slotMachines, staticNpcs, tileAt, trashCans } from '../shared/map';
+import { DRINKS, INGREDIENTS, ORDER_EXPIRE_MS, barDistance, deliverySpots, drinkQuality, parMs, pourLevel, tipFor } from '../shared/waiter';
 import {
   HEAT_MAX,
   MARK_TIERS,
@@ -76,6 +77,8 @@ interface Player {
   held: number;
   table: Table | null;
   busy: { until: number; trashId: number } | null;
+  /** the waiter job in progress, if any */
+  job: { drink: number; dest: number; stage: 'mix' | 'carry'; at: number; q: number } | null;
   lastChatAt: number;
   msgWindowStart: number;
   msgCount: number;
@@ -446,6 +449,9 @@ export class Casino extends DurableObject<Env> {
         if (msg.k === 'trash') this.onRummage(p, msg.id, now);
         else if (msg.k === 'sell') this.onSell(p);
         break;
+      case 'job':
+        this.onJob(p, msg, now);
+        break;
       case 'buy':
         this.onBuy(p, msg.k);
         break;
@@ -527,6 +533,7 @@ export class Casino extends DurableObject<Env> {
       held: acct.held ?? 0,
       table: null,
       busy: null,
+      job: null,
       lastChatAt: 0,
       msgWindowStart: now,
       msgCount: 0,
@@ -631,6 +638,53 @@ export class Casino extends DurableObject<Env> {
     p.bottles += found;
     this.savePlayer(p); // inventory changes are written straight away
     this.sendMe(p, { found });
+  }
+
+  // ------------------------------------------------------------ waiter job
+
+  private endJob(p: Player, tip: number, fast: boolean, why: 'served' | 'warm' | 'quit') {
+    p.job = null;
+    this.send(p.ws, { t: 'jobdone', tip, fast, why });
+  }
+
+  private onJob(p: Player, msg: { a: string; ing?: unknown; ms?: unknown }, now: number) {
+    const job = p.job;
+    if (msg.a === 'order') {
+      if (p.busy || p.check || p.table) return;
+      if (barDistance(p.x, p.y - 4) > 30) return;
+      if (job && job.stage === 'carry') {
+        this.send(p.ws, { t: 'toast', s: `Deliver the ${DRINKS[job.drink].name} first.` });
+        return;
+      }
+      const drink = Math.floor(Math.random() * DRINKS.length);
+      const dest = deliverySpots[Math.floor(Math.random() * deliverySpots.length)];
+      p.job = { drink, dest, stage: 'mix', at: now, q: 0 };
+      this.send(p.ws, { t: 'order', drink, dest });
+    } else if (msg.a === 'mix') {
+      if (!job || job.stage !== 'mix') return;
+      const ing = Array.isArray(msg.ing) ? msg.ing.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < INGREDIENTS.length).slice(0, 3) : [];
+      const ms = Number(msg.ms);
+      // the pour can't have lasted longer than the order has existed
+      const level = Number.isFinite(ms) && ms >= 0 && ms <= now - job.at + 200 ? pourLevel(ms) : 0;
+      job.q = drinkQuality(job.drink, ing, level);
+      job.stage = 'carry';
+      job.at = now;
+      this.send(p.ws, { t: 'carry', drink: job.drink, dest: job.dest, q: job.q, par: Math.round(parMs(job.dest)), expire: ORDER_EXPIRE_MS });
+    } else if (msg.a === 'serve') {
+      if (!job || job.stage !== 'carry') return;
+      if (stationDistance(stations[job.dest], p.x, p.y - 4) > 30) return;
+      const took = now - job.at;
+      if (took > ORDER_EXPIRE_MS) return this.endJob(p, 0, false, 'warm');
+      const fast = took <= parMs(job.dest);
+      const tip = tipFor(job.q, fast);
+      p.money += tip;
+      this.savePlayer(p);
+      this.endJob(p, tip, fast, 'served');
+      this.sendMe(p, { gain: tip });
+      this.pop(p, `+$${tip} tip`, true);
+    } else if (msg.a === 'quit') {
+      if (job) this.endJob(p, 0, false, 'quit');
+    }
   }
 
   private onSell(p: Player) {
@@ -913,6 +967,9 @@ export class Casino extends DurableObject<Env> {
 
     for (const p of this.players.values()) {
       if (p.busy && now >= p.busy.until) this.finishRummage(p);
+      if (p.job && p.job.stage === 'carry' && now > p.job.at + ORDER_EXPIRE_MS) this.endJob(p, 0, false, 'warm');
+      // an order nobody mixed: the guest gave up
+      if (p.job && p.job.stage === 'mix' && now > p.job.at + 90_000) this.endJob(p, 0, false, 'quit');
       // a pickpocket wheel nobody stopped: the player lost their nerve
       if (p.check && now > p.check.startedAt + MARK_TIERS[p.check.tier].periodMs * PICK_TURNS + 1500) {
         p.check = null;

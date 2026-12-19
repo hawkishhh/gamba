@@ -47,6 +47,11 @@ export type ClientMsg =
   | { t: 'tleave' }
   /** an action at the table you're at (bet, hit, fold...) */
   | { t: 'g'; a: string; [param: string]: unknown }
+  /** waiter job: take an order at the bar / hand in the mixed drink / serve it / give up */
+  | { t: 'job'; a: 'order' }
+  | { t: 'job'; a: 'mix'; ing: number[]; ms: number }
+  | { t: 'job'; a: 'serve' }
+  | { t: 'job'; a: 'quit' }
   | { t: 'ping'; n: number };
 
 // ---------- server -> client ----------
@@ -91,6 +96,12 @@ export type ServerMsg =
   | { t: 'tev'; e: unknown }
   /** a player sat down at, or left, a game */
   | { t: 'at'; id: number; g: GameKind | null }
+  /** a guest's order: which drink, and which table (station id) it goes to */
+  | { t: 'order'; drink: number; dest: number }
+  /** the drink is made: how good it is (0..1), ms allowed for the fast bonus, ms until it goes warm */
+  | { t: 'carry'; drink: number; dest: number; q: number; par: number; expire: number }
+  /** the job ended: tip paid (0 if it went warm or was abandoned) */
+  | { t: 'jobdone'; tip: number; fast: boolean; why: 'served' | 'warm' | 'quit' }
   | { t: 'busy'; ms: number; k: 'trash'; id: number }
   | { t: 'trash'; id: number; has: boolean }
   | { t: 'day'; day: number; dayElapsed: number }
