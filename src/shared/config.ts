@@ -13,7 +13,7 @@ export const TICK_MS = 100;
 export const MOVE_SEND_MS = 100;
 
 /** One in-game day, in real milliseconds (20 minutes). */
-export const DAY_LENGTH_MS = 20 * 60 * 1000;
+export const DAY_LENGTH_MS = 14 * 60 * 1000;
 
 export const MAX_PLAYERS = 10;
 export const MAX_ACCOUNTS = 200;

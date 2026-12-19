@@ -11,7 +11,7 @@ together, or watch and bet on.
 | Accounts | Username + 4-digit PIN, stays signed in, 5 wrong PINs locks the account for 5 minutes |
 | Networking | One shared casino for up to 10 players, live positions, chat, auto-reconnect |
 | Movement | Keyboard on PC, on-screen joystick on phones (landscape), collision, camera follow |
-| World | Districts around a central table pit, 34 wandering NPCs, 20-minute days |
+| World | Districts around a central table pit, 34 wandering NPCs, 14-minute days |
 | Bottles | Search trash cans, sell to Gus outside for $2 each. No risk, low pay |
 | Pickpocketing | Walk up to a wandering NPC and stop the needle on the gold zone. Marks carry thin ($), average ($$) or fat ($$$) wallets: the more money, the smaller the zone and the faster the needle. Miss and you are fined and gain heat |
 | Heat | Caught 3 times in a day: barred from gambling until the day resets. Jobs stay open |
